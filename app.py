@@ -385,6 +385,7 @@ import re
 import io
 
 from PIL import Image, UnidentifiedImageError
+from pymongo import MongoClient
 
 from routes.signspecialist import signspecialist_bp
 
@@ -399,6 +400,26 @@ app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024
 
 
 # =========================================================
+# MONGODB PRODUCTION CONFIGURATION
+# =========================================================
+
+MONGO_URL = os.getenv("MONGO_URL")
+
+if not MONGO_URL:
+    raise RuntimeError(
+        "MONGO_URL environment variable is missing!"
+    )
+
+mongo_client = MongoClient(
+    MONGO_URL,
+    serverSelectionTimeoutMS=10000
+)
+
+# Change database name if your existing database uses another name.
+db = mongo_client["sign_language"]
+
+
+# =========================================================
 # CORS CONFIGURATION
 # =========================================================
 
@@ -406,13 +427,9 @@ ALLOWED_ORIGINS = [
     "http://127.0.0.1:5500",
     "http://localhost:5500",
 
-    # Add your Netlify domain after deployment:
-    # "https://your-project.netlify.app"
+    # Add your deployed frontend domain in Render:
+    # https://your-project.netlify.app
 ]
-
-# Optional: additional origins from Render environment variable
-# Example:
-# FRONTEND_ORIGINS=https://your-project.netlify.app,https://example.com
 
 extra_origins = os.getenv("FRONTEND_ORIGINS", "")
 
