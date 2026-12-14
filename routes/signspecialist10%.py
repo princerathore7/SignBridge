@@ -1,0 +1,781 @@
+from flask import Blueprint, request, jsonify, current_app
+from pymongo import MongoClient, ASCENDING
+from bson import ObjectId
+from datetime import datetime, timezone
+import math
+import os
+import time
+
+
+# ============================================================
+# BLUEPRINT
+# ============================================================
+
+signspecialist_bp = Blueprint(
+    "signspecialist_bp",
+    __name__,
+    url_prefix="/api/signspecialist"
+)
+
+
+# ============================================================
+# MONGODB CONFIGURATION
+# ============================================================
+
+MONGO_URI = os.getenv("MONGO_URI")
+
+if not MONGO_URI:
+    raise RuntimeError("MONGO_URI environment variable is missing!")
+
+mongo_client = MongoClient(
+    MONGO_URI,
+    serverSelectionTimeoutMS=5000,
+    connectTimeoutMS=5000,
+    socketTimeoutMS=7000
+)
+
+database = mongo_client["signbridge"]
+signs_collection = database["sign_specialist"]
+history_collection = database["training_history"]
+
+
+# ============================================================
+# DATABASE INDEXES
+# ============================================================
+
+signs_collection.create_index(
+    [("sign_name", ASCENDING), ("language", ASCENDING)]
+)
+signs_collection.create_index([("specialist_id", ASCENDING)])
+history_collection.create_index([("created_at", ASCENDING)])
+
+
+# ============================================================
+# RECOGNITION / TRAINING CONFIGURATION
+# ============================================================
+
+# Default acceptance threshold. Frontend can send 50, 60, 75, or 80.
+DEFAULT_THRESHOLD = 55.0
+
+MAX_TRAINING_FRAMES = 300
+MAX_RECOGNITION_FRAMES = 300
+MAX_FEATURES_PER_FRAME = 1000
+
+# Matching is performed on a compact, evenly sampled sequence.
+MATCH_FRAME_COUNT = 28
+DTW_BAND_WIDTH = 7
+
+# Leave a little time for Flask to serialize and return the response.
+RECOGNITION_BUDGET_SECONDS = 2.5
+MAX_SAMPLES_TO_COMPARE = 500
+
+# Similarity is a heuristic matching score, NOT a calibrated probability.
+# A scale of 5 gives useful separation for normalized landmark coordinates.
+SIMILARITY_DISTANCE_SCALE = 5.0
+MIN_TENTATIVE_SCORE = 35.0
+
+
+# ============================================================
+# COMMON HELPERS
+# ============================================================
+
+def current_time():
+    return datetime.now(timezone.utc)
+
+
+def serialize_document(document):
+    document["_id"] = str(document["_id"])
+    return document
+
+
+def validate_sequence(frames, maximum_frames=300):
+    if not isinstance(frames, list):
+        raise ValueError("Frames must be a list.")
+
+    if len(frames) < 5:
+        raise ValueError("At least 5 frames are required.")
+
+    if len(frames) > maximum_frames:
+        raise ValueError(f"Maximum {maximum_frames} frames allowed.")
+
+    validated_frames = []
+    expected_dimension = None
+
+    for frame in frames:
+        if not isinstance(frame, list):
+            raise ValueError("Every frame must contain a landmark array.")
+
+        if not frame:
+            raise ValueError("Empty landmark frame received.")
+
+        if len(frame) > MAX_FEATURES_PER_FRAME:
+            raise ValueError("Too many landmark values in one frame.")
+
+        if expected_dimension is None:
+            expected_dimension = len(frame)
+        elif len(frame) != expected_dimension:
+            raise ValueError(
+                "All frames must have the same feature dimensions."
+            )
+
+        validated_frame = []
+
+        for value in frame:
+            if isinstance(value, bool):
+                raise ValueError("Boolean values are not valid landmarks.")
+
+            try:
+                number = float(value)
+            except (TypeError, ValueError):
+                raise ValueError("Invalid landmark value.")
+
+            if not math.isfinite(number):
+                raise ValueError("Landmark values must be finite.")
+
+            validated_frame.append(number)
+
+        validated_frames.append(validated_frame)
+
+    return validated_frames
+
+
+def validate_metadata(data):
+    sign_name = data.get("sign_name")
+    meaning = data.get("meaning")
+    specialist_id = data.get("specialist_id")
+    language = data.get("language", "ISL")
+
+    if not isinstance(sign_name, str) or not sign_name.strip():
+        raise ValueError("Sign name is required.")
+
+    if not isinstance(meaning, str) or not meaning.strip():
+        raise ValueError("Sign meaning is required.")
+
+    if not isinstance(specialist_id, str) or not specialist_id.strip():
+        raise ValueError("Specialist ID is required.")
+
+    if not isinstance(language, str):
+        raise ValueError("Invalid language.")
+
+    return {
+        "sign_name": sign_name.strip().upper()[:100],
+        "meaning": meaning.strip()[:500],
+        "specialist_id": specialist_id.strip()[:100],
+        "language": language.strip().upper()[:30]
+    }
+
+
+# ============================================================
+# SEQUENCE PRE-PROCESSING
+# ============================================================
+
+def resample_sequence(sequence, target_count=MATCH_FRAME_COUNT):
+    """
+    Evenly samples a gesture sequence to a compact, fixed number of frames.
+    This reduces matching time while retaining the gesture's movement path.
+    Landmark coordinates are NOT shifted or centered, so hand positioning
+    remains part of the comparison.
+    """
+    if len(sequence) <= target_count:
+        return sequence
+
+    last_index = len(sequence) - 1
+    sampled = []
+
+    for index in range(target_count):
+        position = (index * last_index) / (target_count - 1)
+        left = int(position)
+        right = min(left + 1, last_index)
+        fraction = position - left
+
+        if left == right:
+            sampled.append(sequence[left])
+            continue
+
+        frame = [
+            a + ((b - a) * fraction)
+            for a, b in zip(sequence[left], sequence[right])
+        ]
+        sampled.append(frame)
+
+    return sampled
+
+
+# ============================================================
+# DISTANCE / DYNAMIC TIME WARPING
+# ============================================================
+
+def euclidean_distance(frame_a, frame_b):
+    if len(frame_a) != len(frame_b):
+        return float("inf")
+
+    if not frame_a:
+        return float("inf")
+
+    total = 0.0
+    for a, b in zip(frame_a, frame_b):
+        difference = a - b
+        total += difference * difference
+
+    return math.sqrt(total / len(frame_a))
+
+
+def dtw_distance(sequence_a, sequence_b, band_width=DTW_BAND_WIDTH):
+    """
+    Banded Dynamic Time Warping.
+    The band keeps the comparison fast and allows small speed differences.
+    """
+    if not sequence_a or not sequence_b:
+        return float("inf")
+
+    if len(sequence_a[0]) != len(sequence_b[0]):
+        return float("inf")
+
+    n = len(sequence_a)
+    m = len(sequence_b)
+
+    previous = [float("inf")] * (m + 1)
+    previous[0] = 0.0
+
+    for i in range(1, n + 1):
+        current = [float("inf")] * (m + 1)
+
+        expected_j = int((i / n) * m)
+        start_j = max(1, expected_j - band_width)
+        end_j = min(m, expected_j + band_width)
+
+        # Always include the proportional diagonal point.
+        start_j = min(start_j, max(1, i - band_width))
+        end_j = max(end_j, min(m, i + band_width))
+
+        for j in range(start_j, end_j + 1):
+            cost = euclidean_distance(
+                sequence_a[i - 1],
+                sequence_b[j - 1]
+            )
+
+            current[j] = cost + min(
+                previous[j],
+                current[j - 1],
+                previous[j - 1]
+            )
+
+        previous = current
+
+    result = previous[m]
+    if not math.isfinite(result):
+        return float("inf")
+
+    return result / max(n, m)
+
+
+def calculate_similarity(distance):
+    """
+    Heuristic similarity score from 0 to 100.
+    It should be treated as a matching score, not true model accuracy.
+    """
+    if not math.isfinite(distance):
+        return 0.0
+
+    similarity = 100.0 * math.exp(
+        -SIMILARITY_DISTANCE_SCALE * distance
+    )
+
+    return round(max(0.0, min(100.0, similarity)), 2)
+
+
+# ============================================================
+# HEALTH CHECK
+# ============================================================
+
+@signspecialist_bp.route("/health", methods=["GET"])
+def specialist_health():
+    try:
+        mongo_client.admin.command("ping")
+
+        return jsonify({
+            "success": True,
+            "mongodb": "connected",
+            "database": "signbridge",
+            "collection": "sign_specialist",
+            "recognition_engine": "fast_banded_dtw",
+            "default_threshold": DEFAULT_THRESHOLD
+        }), 200
+
+    except Exception as error:
+        current_app.logger.exception("Sign specialist health check failed")
+
+        return jsonify({
+            "success": False,
+            "mongodb": "disconnected",
+            "error": str(error)
+        }), 503
+
+
+# ============================================================
+# TRAIN NEW SIGN / ADD ANOTHER TRAINING SAMPLE
+# ============================================================
+
+@signspecialist_bp.route("/train", methods=["POST"])
+def train_sign():
+    try:
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
+            return jsonify({
+                "success": False,
+                "error": "Invalid JSON request."
+            }), 400
+
+        metadata = validate_metadata(data)
+        frames = validate_sequence(
+            data.get("frames"),
+            MAX_TRAINING_FRAMES
+        )
+
+        # Store original frames, not only compressed/resampled frames.
+        sample = {
+            "frames": frames,
+            "frame_count": len(frames),
+            "feature_count": len(frames[0]),
+            "trainer_id": metadata["specialist_id"],
+            "created_at": current_time()
+        }
+
+        existing_sign = signs_collection.find_one({
+            "sign_name": metadata["sign_name"],
+            "language": metadata["language"]
+        })
+
+        if existing_sign:
+            signs_collection.update_one(
+                {"_id": existing_sign["_id"]},
+                {
+                    "$push": {"samples": sample},
+                    "$set": {
+                        "meaning": metadata["meaning"],
+                        "updated_at": current_time()
+                    },
+                    "$inc": {"total_samples": 1}
+                }
+            )
+
+            sign_id = str(existing_sign["_id"])
+            action = "sample_added"
+            total_samples = int(existing_sign.get("total_samples", 0)) + 1
+
+        else:
+            document = {
+                **metadata,
+                "samples": [sample],
+                "total_samples": 1,
+                "created_at": current_time(),
+                "updated_at": current_time()
+            }
+
+            result = signs_collection.insert_one(document)
+            sign_id = str(result.inserted_id)
+            action = "new_sign_created"
+            total_samples = 1
+
+        history_collection.insert_one({
+            "sign_id": sign_id,
+            "sign_name": metadata["sign_name"],
+            "meaning": metadata["meaning"],
+            "specialist_id": metadata["specialist_id"],
+            "action": action,
+            "frame_count": len(frames),
+            "created_at": current_time()
+        })
+
+        return jsonify({
+            "success": True,
+            "message": "Sign training sample saved successfully.",
+            "sign_id": sign_id,
+            "sign_name": metadata["sign_name"],
+            "meaning": metadata["meaning"],
+            "total_frames": len(frames),
+            "total_samples": total_samples,
+            "action": action
+        }), 201
+
+    except ValueError as error:
+        return jsonify({
+            "success": False,
+            "error": str(error)
+        }), 400
+
+    except Exception:
+        current_app.logger.exception("Sign training failed")
+
+        return jsonify({
+            "success": False,
+            "error": "Unable to save training data."
+        }), 500
+
+
+# ============================================================
+# GET ALL TRAINED SIGNS
+# ============================================================
+
+@signspecialist_bp.route("/signs", methods=["GET"])
+def get_all_signs():
+    try:
+        signs = list(
+            signs_collection.find({}, {"samples": 0}).sort(
+                "sign_name", ASCENDING
+            )
+        )
+
+        for sign in signs:
+            serialize_document(sign)
+
+        return jsonify({
+            "success": True,
+            "total": len(signs),
+            "signs": signs
+        }), 200
+
+    except Exception:
+        current_app.logger.exception("Unable to fetch trained signs")
+
+        return jsonify({
+            "success": False,
+            "error": "Unable to fetch signs."
+        }), 500
+
+
+# ============================================================
+# GET SPECIFIC SIGN
+# ============================================================
+
+@signspecialist_bp.route("/sign/<sign_id>", methods=["GET"])
+def get_sign(sign_id):
+    try:
+        if not ObjectId.is_valid(sign_id):
+            return jsonify({
+                "success": False,
+                "error": "Invalid sign ID."
+            }), 400
+
+        sign = signs_collection.find_one({"_id": ObjectId(sign_id)})
+
+        if not sign:
+            return jsonify({
+                "success": False,
+                "error": "Sign not found."
+            }), 404
+
+        serialize_document(sign)
+
+        return jsonify({
+            "success": True,
+            "sign": sign
+        }), 200
+
+    except Exception:
+        current_app.logger.exception("Unable to fetch sign")
+
+        return jsonify({
+            "success": False,
+            "error": "Unable to fetch sign."
+        }), 500
+
+
+# ============================================================
+# FAST LIVE GESTURE RECOGNITION
+# ============================================================
+
+@signspecialist_bp.route("/recognize", methods=["POST"])
+def recognize_sign():
+    started_at = time.monotonic()
+    deadline = started_at + RECOGNITION_BUDGET_SECONDS
+
+    try:
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
+            return jsonify({
+                "success": False,
+                "error": "Invalid JSON request."
+            }), 400
+
+        frames = validate_sequence(
+            data.get("frames"),
+            MAX_RECOGNITION_FRAMES
+        )
+
+        language = data.get("language", "ISL")
+        if not isinstance(language, str) or not language.strip():
+            return jsonify({
+                "success": False,
+                "error": "Invalid language."
+            }), 400
+
+        language = language.strip().upper()
+
+        threshold = data.get("threshold", DEFAULT_THRESHOLD)
+
+        try:
+            threshold = float(threshold)
+        except (TypeError, ValueError):
+            return jsonify({
+                "success": False,
+                "error": "Invalid threshold."
+            }), 400
+
+        if not 0 <= threshold <= 100:
+            return jsonify({
+                "success": False,
+                "error": "Threshold must be between 0 and 100."
+            }), 400
+
+        # Compact both the live gesture and each training sample.
+        live_sequence = resample_sequence(frames)
+
+        # Projection prevents MongoDB from transferring unrelated fields.
+        cursor = signs_collection.find(
+            {
+                "language": language,
+                "samples": {"$exists": True, "$ne": []}
+            },
+            {
+                "sign_name": 1,
+                "meaning": 1,
+                "samples.frames": 1,
+                "samples.frame_count": 1
+            }
+        ).max_time_ms(1800)
+
+        best_matches = []
+        compared_samples = 0
+        timed_out = False
+
+        for sign in cursor:
+            if time.monotonic() >= deadline:
+                timed_out = True
+                break
+
+            for sample in sign.get("samples", []):
+                if time.monotonic() >= deadline:
+                    timed_out = True
+                    break
+
+                reference_frames = sample.get("frames", [])
+
+                if not reference_frames:
+                    continue
+
+                if len(reference_frames[0]) != len(live_sequence[0]):
+                    continue
+
+                reference_sequence = resample_sequence(reference_frames)
+
+                distance = dtw_distance(
+                    live_sequence,
+                    reference_sequence
+                )
+
+                similarity = calculate_similarity(distance)
+
+                best_matches.append({
+                    "sign_id": str(sign["_id"]),
+                    "sign_name": sign.get("sign_name", "UNKNOWN"),
+                    "meaning": sign.get("meaning", ""),
+                    "similarity": similarity,
+                    "distance": round(distance, 6)
+                })
+
+                compared_samples += 1
+
+                if compared_samples >= MAX_SAMPLES_TO_COMPARE:
+                    timed_out = True
+                    break
+
+            if timed_out:
+                break
+
+        elapsed_ms = round((time.monotonic() - started_at) * 1000, 2)
+
+        if not best_matches:
+            return jsonify({
+                "success": True,
+                "recognized": False,
+                "status": "no_match",
+                "message": "No compatible trained sign found.",
+                "response": None,
+                "threshold": threshold,
+                "compared_samples": compared_samples,
+                "processing_time_ms": elapsed_ms,
+                "time_budget_reached": timed_out
+            }), 200
+
+        # Sort best first and remove duplicate sign names from alternatives.
+        best_matches.sort(
+            key=lambda item: item["similarity"],
+            reverse=True
+        )
+
+        unique_matches = []
+        seen_signs = set()
+
+        for match in best_matches:
+            key = match["sign_id"]
+            if key in seen_signs:
+                continue
+
+            seen_signs.add(key)
+            unique_matches.append(match)
+
+            if len(unique_matches) == 3:
+                break
+
+        best_match = unique_matches[0]
+        accepted = best_match["similarity"] >= threshold
+        tentative = (
+            not accepted
+            and best_match["similarity"] >= MIN_TENTATIVE_SCORE
+        )
+
+        if accepted:
+            status = "recognized"
+            message = "Sign recognized."
+            response_text = best_match["meaning"]
+        elif tentative:
+            status = "tentative"
+            message = "Possible sign match. Treat this as a tentative result."
+            # Return a provisional meaning so the UI has useful output,
+            # but clearly mark it as uncertain.
+            response_text = best_match["meaning"]
+        else:
+            status = "low_confidence"
+            message = "A possible candidate was found, but confidence is low."
+            response_text = None
+
+        return jsonify({
+            "success": True,
+            "recognized": accepted,
+            "tentative": tentative,
+            "status": status,
+            "message": message,
+            "sign": best_match if accepted else None,
+            "best_candidate": best_match,
+            "alternatives": unique_matches[1:],
+            "response": response_text,
+            "threshold": threshold,
+            "compared_samples": compared_samples,
+            "processing_time_ms": elapsed_ms,
+            "time_budget_reached": timed_out,
+            "score_note": (
+                "Similarity is a heuristic landmark-sequence score, "
+                "not a statistically calibrated probability."
+            )
+        }), 200
+
+    except ValueError as error:
+        return jsonify({
+            "success": False,
+            "error": str(error)
+        }), 400
+
+    except Exception:
+        current_app.logger.exception("Sign recognition failed")
+
+        return jsonify({
+            "success": False,
+            "error": "Recognition failed."
+        }), 500
+
+
+# ============================================================
+# TRAINING HISTORY
+# ============================================================
+
+@signspecialist_bp.route("/history", methods=["GET"])
+def training_history():
+    try:
+        specialist_id = request.args.get("specialist_id")
+        query = {}
+
+        if specialist_id:
+            query["specialist_id"] = specialist_id
+
+        history = list(
+            history_collection.find(query).sort(
+                "created_at", -1
+            ).limit(100)
+        )
+
+        for item in history:
+            serialize_document(item)
+
+        return jsonify({
+            "success": True,
+            "total": len(history),
+            "history": history
+        }), 200
+
+    except Exception:
+        current_app.logger.exception("Unable to fetch training history")
+
+        return jsonify({
+            "success": False,
+            "error": "Unable to fetch history."
+        }), 500
+
+
+# ============================================================
+# DELETE TRAINED SIGN
+# ============================================================
+
+@signspecialist_bp.route("/sign/<sign_id>", methods=["DELETE"])
+def delete_sign(sign_id):
+    try:
+        if not ObjectId.is_valid(sign_id):
+            return jsonify({
+                "success": False,
+                "error": "Invalid sign ID."
+            }), 400
+
+        data = request.get_json(silent=True) or {}
+        specialist_id = data.get("specialist_id")
+
+        if (
+            not isinstance(specialist_id, str)
+            or not specialist_id.strip()
+        ):
+            return jsonify({
+                "success": False,
+                "error": "Specialist ID is required."
+            }), 400
+
+        sign = signs_collection.find_one({"_id": ObjectId(sign_id)})
+
+        if not sign:
+            return jsonify({
+                "success": False,
+                "error": "Sign not found."
+            }), 404
+
+        history_collection.insert_one({
+            "sign_id": sign_id,
+            "sign_name": sign.get("sign_name", ""),
+            "specialist_id": specialist_id.strip(),
+            "action": "sign_deleted",
+            "created_at": current_time()
+        })
+
+        signs_collection.delete_one({"_id": ObjectId(sign_id)})
+
+        return jsonify({
+            "success": True,
+            "message": "Trained sign deleted successfully."
+        }), 200
+
+    except Exception:
+        current_app.logger.exception("Sign deletion failed")
+
+        return jsonify({
+            "success": False,
+            "error": "Unable to delete sign."
+        }), 500

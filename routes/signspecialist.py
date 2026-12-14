@@ -72,7 +72,7 @@ MAX_SAMPLES_TO_COMPARE = 500
 # Similarity is a heuristic matching score, NOT a calibrated probability.
 # A scale of 5 gives useful separation for normalized landmark coordinates.
 SIMILARITY_DISTANCE_SCALE = 5.0
-MIN_TENTATIVE_SCORE = 35.0
+MIN_TENTATIVE_SCORE = 0.0  # Always return the closest candidate, even at 1-2% similarity.
 
 
 # ============================================================
