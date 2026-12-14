@@ -403,21 +403,20 @@ app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024
 # MONGODB PRODUCTION CONFIGURATION
 # =========================================================
 
-MONGO_URL = os.getenv("MONGO_URI")
+MONGO_URI = os.getenv("MONGO_URI")
 
 if not MONGO_URI:
     raise RuntimeError(
-        "MONGO_URL environment variable is missing!"
+        "MONGO_URI environment variable is missing!"
     )
 
 mongo_client = MongoClient(
-    MONGO_URL,
+    MONGO_URI,
     serverSelectionTimeoutMS=10000
 )
 
-# Change database name if your existing database uses another name.
+# Database
 db = mongo_client["sign_language"]
-
 
 # =========================================================
 # CORS CONFIGURATION
