@@ -421,32 +421,48 @@ db = mongo_client["sign_language"]
 # =========================================================
 # CORS CONFIGURATION
 # =========================================================
+# =========================================================
+# CORS CONFIGURATION - PRODUCTION
+# =========================================================
 
 ALLOWED_ORIGINS = [
+    "https://connectsignbridge.netlify.app",
     "http://127.0.0.1:5500",
     "http://localhost:5500",
-
-    # Add your deployed frontend domain in Render:
-    # https://your-project.netlify.app
+    "http://127.0.0.1:5000",
+    "http://localhost:5000"
 ]
 
 extra_origins = os.getenv("FRONTEND_ORIGINS", "")
 
 if extra_origins:
     ALLOWED_ORIGINS.extend([
-        origin.strip()
+        origin.strip().rstrip("/")
         for origin in extra_origins.split(",")
         if origin.strip()
     ])
 
 CORS(
     app,
-    origins=ALLOWED_ORIGINS,
-    methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization"],
+    resources={
+        r"/api/*": {
+            "origins": ALLOWED_ORIGINS,
+            "methods": [
+                "GET",
+                "POST",
+                "PUT",
+                "DELETE",
+                "OPTIONS"
+            ],
+            "allow_headers": [
+                "Content-Type",
+                "Authorization"
+            ],
+            "max_age": 86400
+        }
+    },
     supports_credentials=False
 )
-
 
 # =========================================================
 # OLLAMA CONFIGURATION
