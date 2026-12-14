@@ -403,9 +403,9 @@ app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024
 # MONGODB PRODUCTION CONFIGURATION
 # =========================================================
 
-MONGO_URL = os.getenv("MONGO_URL")
+MONGO_URL = os.getenv("MONGO_URI")
 
-if not MONGO_URL:
+if not MONGO_URI:
     raise RuntimeError(
         "MONGO_URL environment variable is missing!"
     )
