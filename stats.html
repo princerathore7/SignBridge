@@ -1,0 +1,1443 @@
+```html
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>AI Training Analytics</title>
+
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+
+<style>
+
+:root {
+    --bg: #080d19;
+    --card: #111a2b;
+    --card2: #172238;
+    --border: #263650;
+    --text: #edf3ff;
+    --muted: #8b9bb5;
+    --blue: #438cff;
+    --green: #20c997;
+    --purple: #a78bfa;
+    --red: #ff647c;
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: Inter, sans-serif;
+    min-height: 100vh;
+}
+
+button, input {
+    font-family: inherit;
+}
+
+.topbar {
+    height: 75px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 35px;
+    background: #0c1423;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+}
+
+.logo {
+    font-size: 19px;
+    font-weight: 800;
+}
+
+.logo span {
+    color: var(--blue);
+}
+
+.live {
+    color: var(--green);
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.dot {
+    width: 8px;
+    height: 8px;
+    background: var(--green);
+    border-radius: 50%;
+}
+
+.container {
+    max-width: 1500px;
+    margin: auto;
+    padding: 35px;
+}
+
+.heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 20px;
+    margin-bottom: 30px;
+}
+
+.heading h1 {
+    font-size: 28px;
+    margin-bottom: 8px;
+}
+
+.heading p {
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.btn {
+    border: 0;
+    border-radius: 8px;
+    padding: 12px 17px;
+    background: var(--blue);
+    color: white;
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.btn:hover {
+    opacity: .85;
+}
+
+.btn-danger {
+    background: #e74762;
+}
+
+.btn-secondary {
+    background: var(--card2);
+    border: 1px solid var(--border);
+}
+
+.stats {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 18px;
+    margin-bottom: 30px;
+}
+
+.stat {
+    padding: 24px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 13px;
+}
+
+.stat-label {
+    color: var(--muted);
+    font-size: 12px;
+    margin-bottom: 17px;
+}
+
+.stat-value {
+    font-size: 29px;
+    font-weight: 800;
+}
+
+.stat-icon {
+    float: right;
+    font-size: 22px;
+    color: var(--blue);
+}
+
+.section {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    padding: 24px;
+    margin-bottom: 25px;
+}
+
+.section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 15px;
+    margin-bottom: 22px;
+}
+
+.section-header h2 {
+    font-size: 17px;
+}
+
+.section-header p {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 6px;
+}
+
+.search {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    color: white;
+    outline: none;
+    width: 250px;
+}
+
+.search:focus {
+    border-color: var(--blue);
+}
+
+.table-wrap {
+    overflow-x: auto;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 650px;
+}
+
+th {
+    text-align: left;
+    padding: 15px;
+    color: var(--muted);
+    font-size: 11px;
+    text-transform: uppercase;
+    border-bottom: 1px solid var(--border);
+}
+
+td {
+    padding: 16px 15px;
+    font-size: 13px;
+    border-bottom: 1px solid var(--border);
+}
+
+tr:last-child td {
+    border-bottom: 0;
+}
+
+tbody tr:hover {
+    background: #18243a;
+}
+
+.specialist-id {
+    color: #79aaff;
+    font-weight: 700;
+}
+
+.badge {
+    padding: 6px 10px;
+    background: #19365b;
+    color: #83b4ff;
+    border-radius: 20px;
+    font-size: 11px;
+}
+
+.view-btn {
+    padding: 8px 12px;
+    background: #1d3c68;
+    border: 0;
+    border-radius: 6px;
+    color: white;
+    cursor: pointer;
+}
+
+.content-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+}
+
+.gesture-card {
+    background: var(--card2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 18px;
+    margin-bottom: 12px;
+}
+
+.gesture-top {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.gesture-card h3 {
+    font-size: 15px;
+    margin-bottom: 7px;
+}
+
+.gesture-card p {
+    color: var(--muted);
+    font-size: 12px;
+    margin-top: 5px;
+}
+
+.gesture-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 15px;
+}
+
+.small-btn {
+    padding: 8px 11px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: #0c1526;
+    color: white;
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,.82);
+    z-index: 500;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+}
+
+.modal.active {
+    display: flex;
+}
+
+.modal-box {
+    width: 100%;
+    max-width: 1050px;
+    max-height: 90vh;
+    overflow-y: auto;
+    background: #101b2e;
+    border: 1px solid var(--border);
+    border-radius: 15px;
+    padding: 25px;
+}
+
+.modal-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 22px;
+}
+
+.close {
+    border: 0;
+    background: transparent;
+    color: white;
+    font-size: 24px;
+    cursor: pointer;
+}
+
+.sample-box {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    margin-bottom: 15px;
+    overflow: hidden;
+}
+
+.sample-head {
+    padding: 15px;
+    background: var(--card2);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+}
+
+.sample-content {
+    padding: 15px;
+    display: none;
+}
+
+.sample-content.active {
+    display: block;
+}
+
+.frame-card {
+    border: 1px solid var(--border);
+    background: #0b1424;
+    border-radius: 8px;
+    margin: 12px 0;
+    padding: 13px;
+}
+
+.frame-head {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 12px;
+    font-size: 12px;
+}
+
+.vector {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.value {
+    background: #1c3453;
+    border-radius: 5px;
+    padding: 5px 7px;
+    font-size: 10px;
+    color: #9fc5ff;
+    font-family: monospace;
+    word-break: break-all;
+}
+
+.more-frames {
+    margin-top: 12px;
+}
+
+pre {
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+
+.empty {
+    text-align: center;
+    padding: 35px;
+    color: var(--muted);
+}
+
+.loader {
+    text-align: center;
+    padding: 25px;
+    color: var(--blue);
+}
+
+.toast {
+    position: fixed;
+    bottom: 25px;
+    right: 25px;
+    background: #172b43;
+    padding: 15px 20px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    display: none;
+    z-index: 1000;
+}
+
+.toast.show {
+    display: block;
+}
+
+.api-config {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+}
+
+.api-config input {
+    width: 280px;
+    max-width: 100%;
+    padding: 10px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: white;
+    border-radius: 7px;
+}
+
+@media(max-width:900px) {
+    .stats {
+        grid-template-columns: repeat(2,1fr);
+    }
+
+    .content-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .container {
+        padding: 20px;
+    }
+}
+
+@media(max-width:550px) {
+    .stats {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .heading {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .topbar {
+        padding: 0 15px;
+    }
+
+    .stat {
+        padding: 15px;
+    }
+
+    .stat-value {
+        font-size: 22px;
+    }
+
+    .api-config {
+        flex-wrap: wrap;
+    }
+}
+
+</style>
+</head>
+
+<body>
+
+<header class="topbar">
+
+    <div class="logo">
+        SIGN<span>AI</span> / ANALYTICS
+    </div>
+
+    <div class="live">
+        <span class="dot"></span>
+        DATABASE MONITOR
+    </div>
+
+</header>
+
+
+<main class="container">
+
+    <div class="heading">
+
+        <div>
+            <h1>Training Analytics</h1>
+            <p>Monitor specialist contributions and inspect AI training data.</p>
+        </div>
+
+        <button class="btn" onclick="loadDashboard()">
+            <i class="fa fa-refresh"></i> Refresh Data
+        </button>
+
+    </div>
+
+
+    <!-- API CONFIGURATION -->
+
+    <section class="section">
+
+        <div class="section-header">
+            <div>
+                <h2>Backend Connection</h2>
+                <p>Configure your Flask backend URL.</p>
+            </div>
+        </div>
+
+        <div class="api-config">
+
+            <input
+                id="apiBase"
+                placeholder="https://your-backend.onrender.com"
+            >
+
+            <button class="btn" onclick="saveAPI()">
+                Connect
+            </button>
+
+            <span id="connectionStatus" style="font-size:12px;color:var(--muted)">
+                Not connected
+            </span>
+
+        </div>
+
+    </section>
+
+
+    <!-- OVERALL STATISTICS -->
+
+    <div class="stats">
+
+        <div class="stat">
+            <i class="fa fa-users stat-icon"></i>
+            <div class="stat-label">TOTAL SPECIALISTS</div>
+            <div class="stat-value" id="totalSpecialists">0</div>
+        </div>
+
+        <div class="stat">
+            <i class="fa fa-hand stat-icon"></i>
+            <div class="stat-label">TOTAL GESTURES</div>
+            <div class="stat-value" id="totalGestures">0</div>
+        </div>
+
+        <div class="stat">
+            <i class="fa fa-database stat-icon"></i>
+            <div class="stat-label">TOTAL SAMPLES</div>
+            <div class="stat-value" id="totalSamples">0</div>
+        </div>
+
+        <div class="stat">
+            <i class="fa fa-layer-group stat-icon"></i>
+            <div class="stat-label">TOTAL FRAMES</div>
+            <div class="stat-value" id="totalFrames">0</div>
+        </div>
+
+    </div>
+
+
+    <!-- SPECIALISTS -->
+
+    <section class="section">
+
+        <div class="section-header">
+
+            <div>
+                <h2>Specialist Contributions</h2>
+                <p>Training data contributed by each specialist.</p>
+            </div>
+
+            <input
+                class="search"
+                id="specialistSearch"
+                placeholder="Search specialist..."
+                oninput="filterSpecialists()"
+            >
+
+        </div>
+
+        <div class="table-wrap">
+
+            <table>
+
+                <thead>
+                    <tr>
+                        <th>Specialist ID</th>
+                        <th>Gestures</th>
+                        <th>Samples</th>
+                        <th>Frames</th>
+                        <th>Features</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+
+                <tbody id="specialistTable">
+
+                    <tr>
+                        <td colspan="6" class="empty">
+                            Loading data...
+                        </td>
+                    </tr>
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+    </section>
+
+
+    <!-- SELECTED SPECIALIST -->
+
+    <section class="section" id="specialistDetails" style="display:none">
+
+        <div class="section-header">
+
+            <div>
+                <h2 id="selectedTitle">Specialist Details</h2>
+                <p id="selectedSubtitle"></p>
+            </div>
+
+            <button class="btn btn-danger" onclick="deleteSpecialist()">
+                <i class="fa fa-trash"></i> Delete Contribution
+            </button>
+
+        </div>
+
+        <div class="stats">
+
+            <div class="stat">
+                <div class="stat-label">GESTURES</div>
+                <div class="stat-value" id="sGestures">0</div>
+            </div>
+
+            <div class="stat">
+                <div class="stat-label">SAMPLES</div>
+                <div class="stat-value" id="sSamples">0</div>
+            </div>
+
+            <div class="stat">
+                <div class="stat-label">FRAMES</div>
+                <div class="stat-value" id="sFrames">0</div>
+            </div>
+
+            <div class="stat">
+                <div class="stat-label">FEATURES</div>
+                <div class="stat-value" id="sFeatures">0</div>
+            </div>
+
+        </div>
+
+        <h3 style="margin-bottom:18px;font-size:15px">
+            Contributed Gestures
+        </h3>
+
+        <div id="gestureList"></div>
+
+    </section>
+
+
+</main>
+
+
+<!-- LANDMARK INSPECTOR MODAL -->
+
+<div class="modal" id="inspectorModal">
+
+    <div class="modal-box">
+
+        <div class="modal-head">
+
+            <div>
+                <h2 id="inspectorTitle">Landmark Inspector</h2>
+                <p style="color:var(--muted);font-size:12px;margin-top:7px">
+                    Raw frame-wise training features
+                </p>
+            </div>
+
+            <button class="close" onclick="closeModal()">
+                &times;
+            </button>
+
+        </div>
+
+        <div id="inspectorContent"></div>
+
+    </div>
+
+</div>
+
+
+<div class="toast" id="toast"></div>
+
+
+<script>
+
+/* =====================================================
+   CONFIGURATION
+===================================================== */
+
+let API = localStorage.getItem("SIGN_AI_API") || "";
+
+let specialistsData = [];
+
+let selectedSpecialist = null;
+
+let specialistStats = null;
+
+let specialistRecords = [];
+
+
+document.getElementById("apiBase").value = API;
+
+
+function saveAPI() {
+
+    API = document.getElementById("apiBase").value
+        .trim()
+        .replace(/\/+$/, "");
+
+    if(!API) {
+        notify("Enter backend URL first.");
+        return;
+    }
+
+    localStorage.setItem("SIGN_AI_API", API);
+
+    loadDashboard();
+}
+
+
+async function apiFetch(path, options = {}) {
+
+    if(!API) {
+        throw new Error("Backend URL is not configured.");
+    }
+
+    const response = await fetch(API + path, {
+
+        ...options,
+
+        headers: {
+            "Content-Type": "application/json",
+            ...(options.headers || {})
+        }
+
+    });
+
+    const result = await response.json();
+
+    if(!response.ok || !result.success) {
+        throw new Error(result.error || "API request failed.");
+    }
+
+    return result;
+}
+
+
+/* =====================================================
+   DASHBOARD
+===================================================== */
+
+async function loadDashboard() {
+
+    try {
+
+        document.getElementById("connectionStatus").textContent =
+            "Connecting...";
+
+        const result = await apiFetch(
+            "/api/signspecialist/training-stats/all"
+        );
+
+        specialistsData = result.specialists || [];
+
+        const overall = result.overall || {};
+
+        document.getElementById("totalSpecialists").textContent =
+            result.total_specialists || 0;
+
+        document.getElementById("totalGestures").textContent =
+            overall.total_signs || 0;
+
+        document.getElementById("totalSamples").textContent =
+            overall.total_samples || 0;
+
+        document.getElementById("totalFrames").textContent =
+            overall.total_frames || 0;
+
+        document.getElementById("connectionStatus").textContent =
+            "Connected Successfully";
+
+        document.getElementById("connectionStatus").style.color =
+            "#20c997";
+
+        renderSpecialists();
+
+    }
+
+    catch(error) {
+
+        document.getElementById("connectionStatus").textContent =
+            "Connection Failed";
+
+        notify(error.message);
+
+    }
+
+}
+
+
+/* =====================================================
+   SPECIALIST TABLE
+===================================================== */
+
+function renderSpecialists(data = specialistsData) {
+
+    const tbody = document.getElementById("specialistTable");
+
+    if(!data.length) {
+
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="6" class="empty">
+                    No specialist training records found.
+                </td>
+            </tr>
+        `;
+
+        return;
+    }
+
+    tbody.innerHTML = data.map(s => `
+
+        <tr>
+
+            <td>
+                <span class="specialist-id">
+                    ${escapeHTML(s.specialist_id)}
+                </span>
+            </td>
+
+            <td>${s.total_signs || 0}</td>
+
+            <td>${s.total_samples || 0}</td>
+
+            <td>${s.total_frames || 0}</td>
+
+            <td>${s.total_features || 0}</td>
+
+            <td>
+                <button
+                    class="view-btn"
+                    onclick="selectSpecialist('${escapeJS(s.specialist_id)}')"
+                >
+                    Explore <i class="fa fa-arrow-right"></i>
+                </button>
+            </td>
+
+        </tr>
+
+    `).join("");
+
+}
+
+
+function filterSpecialists() {
+
+    const query = document.getElementById("specialistSearch")
+        .value.toLowerCase();
+
+    const filtered = specialistsData.filter(s =>
+        String(s.specialist_id).toLowerCase().includes(query)
+    );
+
+    renderSpecialists(filtered);
+
+}
+
+
+/* =====================================================
+   SELECT SPECIALIST
+===================================================== */
+
+async function selectSpecialist(id) {
+
+    try {
+
+        selectedSpecialist = id;
+
+        document.getElementById("specialistDetails").style.display =
+            "block";
+
+        document.getElementById("selectedTitle").textContent =
+            "Specialist: " + id;
+
+        document.getElementById("selectedSubtitle").textContent =
+            "Loading specialist contributions...";
+
+        document.getElementById("gestureList").innerHTML =
+            '<div class="loader">Loading training data...</div>';
+
+        document.getElementById("specialistDetails").scrollIntoView({
+            behavior: "smooth"
+        });
+
+        const [stats, records] = await Promise.all([
+
+            apiFetch(
+                "/api/signspecialist/training-stats?specialist_id=" +
+                encodeURIComponent(id)
+            ),
+
+            apiFetch(
+                "/api/signspecialist/specialist-data?specialist_id=" +
+                encodeURIComponent(id)
+            )
+
+        ]);
+
+        specialistStats = stats;
+
+        specialistRecords = records.data || [];
+
+        const s = stats.statistics || {};
+
+        document.getElementById("sGestures").textContent =
+            s.total_signs_contributed || 0;
+
+        document.getElementById("sSamples").textContent =
+            s.total_samples_contributed || 0;
+
+        document.getElementById("sFrames").textContent =
+            s.total_frames_contributed || 0;
+
+        document.getElementById("sFeatures").textContent =
+            s.total_features_contributed || 0;
+
+        document.getElementById("selectedSubtitle").textContent =
+            records.total_records + " individual training samples found.";
+
+        renderGestures();
+
+    }
+
+    catch(error) {
+
+        notify(error.message);
+
+    }
+
+}
+
+
+/* =====================================================
+   GESTURE EXPLORER
+===================================================== */
+
+function renderGestures() {
+
+    const container = document.getElementById("gestureList");
+
+    if(!specialistRecords.length) {
+
+        container.innerHTML = `
+            <div class="empty">
+                No contributed training data found.
+            </div>
+        `;
+
+        return;
+    }
+
+    container.innerHTML = specialistRecords.map((item, index) => `
+
+        <div class="gesture-card">
+
+            <div class="gesture-top">
+
+                <div>
+
+                    <h3>${escapeHTML(item.sign_name)}</h3>
+
+                    <p>
+                        Meaning: ${escapeHTML(item.meaning || "N/A")}
+                    </p>
+
+                    <p>
+                        Language: ${escapeHTML(item.language || "N/A")}
+                    </p>
+
+                </div>
+
+                <span class="badge">
+                    ${item.frame_count || 0} Frames
+                </span>
+
+            </div>
+
+            <div class="gesture-actions">
+
+                <button
+                    class="small-btn"
+                    onclick="inspectSample(${index})"
+                >
+                    <i class="fa fa-eye"></i>
+                    Inspect Pointers
+                </button>
+
+                <span class="small-btn">
+                    ${item.feature_count || 0} Features
+                </span>
+
+            </div>
+
+        </div>
+
+    `).join("");
+
+}
+
+
+/* =====================================================
+   LANDMARK / POINTER INSPECTOR
+===================================================== */
+
+function inspectSample(index) {
+
+    const item = specialistRecords[index];
+
+    const frames = item.frames || [];
+
+    document.getElementById("inspectorTitle").textContent =
+        item.sign_name + " — Landmark Inspector";
+
+    const container = document.getElementById("inspectorContent");
+
+    if(!frames.length) {
+
+        container.innerHTML = `
+            <div class="empty">
+                No raw frame vectors available.
+                <br><br>
+                Check whether the backend returns sample.frames.
+            </div>
+        `;
+
+        document.getElementById("inspectorModal")
+            .classList.add("active");
+
+        return;
+    }
+
+    let html = `
+
+        <div class="stats">
+
+            <div class="stat">
+                <div class="stat-label">TOTAL FRAMES</div>
+                <div class="stat-value">${frames.length}</div>
+            </div>
+
+            <div class="stat">
+                <div class="stat-label">FEATURES / FIRST FRAME</div>
+                <div class="stat-value">
+                    ${Array.isArray(frames[0]) ? frames[0].length : 0}
+                </div>
+            </div>
+
+            <div class="stat">
+                <div class="stat-label">SAMPLE INDEX</div>
+                <div class="stat-value">${item.sample_index}</div>
+            </div>
+
+        </div>
+
+        <p style="color:var(--muted);font-size:12px;margin-bottom:15px">
+            Gesture: ${escapeHTML(item.sign_name)}
+            &nbsp; | &nbsp;
+            Specialist: ${escapeHTML(selectedSpecialist)}
+        </p>
+
+        <p style="color:#79aaff;font-size:12px;margin-bottom:15px">
+            Showing frame-wise flattened landmark vectors.
+        </p>
+
+    `;
+
+    const previewLimit = 10;
+
+    frames.forEach((frame, frameIndex) => {
+
+        if(frameIndex >= previewLimit) return;
+
+        const values = Array.isArray(frame) ? frame : [];
+
+        html += `
+
+            <div class="frame-card">
+
+                <div class="frame-head">
+
+                    <strong>FRAME ${frameIndex + 1}</strong>
+
+                    <span style="color:var(--muted)">
+                        ${values.length} Features
+                    </span>
+
+                </div>
+
+                <div class="vector">
+
+                    ${values.map((value, i) => `
+
+                        <span
+                            class="value"
+                            title="Feature ${i}"
+                        >
+                            ${i}: ${Number(value).toFixed(5)}
+                        </span>
+
+                    `).join("")}
+
+                </div>
+
+            </div>
+
+        `;
+
+    });
+
+    if(frames.length > previewLimit) {
+
+        html += `
+
+            <div class="more-frames">
+
+                <button
+                    class="btn btn-secondary"
+                    onclick="showAllFrames(${index})"
+                >
+                    Show All ${frames.length} Frames
+                </button>
+
+            </div>
+
+        `;
+
+    }
+
+    html += `
+
+        <div style="margin-top:20px">
+
+            <button
+                class="btn btn-secondary"
+                onclick="downloadSampleJSON(${index})"
+            >
+                <i class="fa fa-download"></i>
+                Export Raw Training Data
+            </button>
+
+        </div>
+
+    `;
+
+    container.innerHTML = html;
+
+    document.getElementById("inspectorModal")
+        .classList.add("active");
+
+}
+
+
+/* =====================================================
+   SHOW ALL FRAMES
+===================================================== */
+
+function showAllFrames(index) {
+
+    const item = specialistRecords[index];
+
+    const frames = item.frames || [];
+
+    let html = "";
+
+    frames.forEach((frame, frameIndex) => {
+
+        const values = Array.isArray(frame) ? frame : [];
+
+        html += `
+
+            <div class="frame-card">
+
+                <div class="frame-head">
+
+                    <strong>FRAME ${frameIndex + 1}</strong>
+
+                    <span>${values.length} Features</span>
+
+                </div>
+
+                <div class="vector">
+
+                    ${values.map((value, i) => `
+
+                        <span class="value">
+                            ${i}: ${Number(value).toFixed(5)}
+                        </span>
+
+                    `).join("")}
+
+                </div>
+
+            </div>
+
+        `;
+
+    });
+
+    document.getElementById("inspectorContent").innerHTML = `
+
+        <button
+            class="btn btn-secondary"
+            onclick="inspectSample(${index})"
+            style="margin-bottom:15px"
+        >
+            Back to Preview
+        </button>
+
+        <h3 style="margin-bottom:15px">
+            All ${frames.length} Frames
+        </h3>
+
+        ${html}
+
+    `;
+
+}
+
+
+/* =====================================================
+   EXPORT TRAINING DATA
+===================================================== */
+
+function downloadSampleJSON(index) {
+
+    const item = specialistRecords[index];
+
+    const blob = new Blob(
+        [JSON.stringify(item, null, 2)],
+        {type: "application/json"}
+    );
+
+    const url = URL.createObjectURL(blob);
+
+    const a = document.createElement("a");
+
+    a.href = url;
+
+    a.download =
+        item.sign_name.replace(/\s+/g, "_") +
+        "_training_data.json";
+
+    a.click();
+
+    URL.revokeObjectURL(url);
+
+}
+
+
+/* =====================================================
+   DELETE SPECIALIST DATA
+===================================================== */
+
+async function deleteSpecialist() {
+
+    if(!selectedSpecialist) return;
+
+    const confirmed = confirm(
+
+        "WARNING!\n\n" +
+
+        "Delete ALL training samples contributed by " +
+        selectedSpecialist + "?\n\n" +
+
+        "Other specialists' data will remain safe.\n\n" +
+
+        "This action cannot be undone."
+
+    );
+
+    if(!confirmed) return;
+
+    try {
+
+        const result = await apiFetch(
+            "/api/signspecialist/specialist-data",
+            {
+
+                method: "DELETE",
+
+                body: JSON.stringify({
+
+                    specialist_id: selectedSpecialist
+
+                })
+
+            }
+        );
+
+        notify(
+            "Deleted " +
+            result.deleted_statistics.total_deleted_samples +
+            " training samples successfully."
+        );
+
+        document.getElementById("specialistDetails").style.display =
+            "none";
+
+        selectedSpecialist = null;
+
+        await loadDashboard();
+
+    }
+
+    catch(error) {
+
+        notify(error.message);
+
+    }
+
+}
+
+
+/* =====================================================
+   HELPERS
+===================================================== */
+
+function closeModal() {
+
+    document.getElementById("inspectorModal")
+        .classList.remove("active");
+
+}
+
+
+function notify(message) {
+
+    const toast = document.getElementById("toast");
+
+    toast.textContent = message;
+
+    toast.classList.add("show");
+
+    setTimeout(() => {
+        toast.classList.remove("show");
+    }, 3500);
+
+}
+
+
+function escapeHTML(value) {
+
+    return String(value ?? "").replace(/[&<>"']/g, char => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    })[char]);
+
+}
+
+
+function escapeJS(value) {
+
+    return String(value ?? "")
+        .replace(/\\/g, "\\\\")
+        .replace(/'/g, "\\'")
+        .replace(/</g, "\\x3c")
+        .replace(/>/g, "\\x3e");
+
+}
+
+
+document.getElementById("inspectorModal")
+    .addEventListener("click", function(e) {
+
+        if(e.target === this) {
+            closeModal();
+        }
+
+    });
+
+
+/* =====================================================
+   INITIALIZATION
+===================================================== */
+
+if(API) {
+    loadDashboard();
+}
+
+</script>
+
+</body>
+</html>
+```

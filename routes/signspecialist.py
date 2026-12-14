@@ -779,3 +779,440 @@ def delete_sign(sign_id):
             "success": False,
             "error": "Unable to delete sign."
         }), 500
+# ============================================================
+# SPECIALIST TRAINING STATISTICS
+# ============================================================
+
+@signspecialist_bp.route("/training-stats", methods=["GET"])
+def specialist_training_stats():
+
+    try:
+        specialist_id = request.args.get("specialist_id")
+
+        if not specialist_id:
+            return jsonify({
+                "success": False,
+                "error": "Specialist ID is required."
+            }), 400
+
+        specialist_id = specialist_id.strip()
+
+        all_signs = list(signs_collection.find({}))
+
+        total_samples = 0
+        total_frames = 0
+        total_features = 0
+        total_signs = 0
+
+        contributed_signs = []
+
+        for sign in all_signs:
+
+            samples = sign.get("samples", [])
+
+            specialist_samples = [
+                sample for sample in samples
+                if sample.get("trainer_id") == specialist_id
+            ]
+
+            if not specialist_samples:
+                continue
+
+            sign_samples = len(specialist_samples)
+
+            sign_frames = sum(
+                sample.get("frame_count", 0)
+                for sample in specialist_samples
+            )
+
+            sign_features = sum(
+                sample.get("feature_count", 0)
+                for sample in specialist_samples
+            )
+
+            total_samples += sign_samples
+            total_frames += sign_frames
+            total_features += sign_features
+            total_signs += 1
+
+            contributed_signs.append({
+                "sign_id": str(sign["_id"]),
+                "sign_name": sign.get("sign_name", ""),
+                "meaning": sign.get("meaning", ""),
+                "language": sign.get("language", ""),
+
+                "samples_contributed": sign_samples,
+                "frames_contributed": sign_frames,
+                "features_contributed": sign_features,
+
+                "samples": [
+                    {
+                        "frame_count": sample.get("frame_count", 0),
+                        "feature_count": sample.get("feature_count", 0),
+                        "created_at": sample.get("created_at")
+                    }
+                    for sample in specialist_samples
+                ]
+            })
+
+        return jsonify({
+
+            "success": True,
+
+            "specialist_id": specialist_id,
+
+            "statistics": {
+                "total_signs_contributed": total_signs,
+                "total_samples_contributed": total_samples,
+                "total_frames_contributed": total_frames,
+                "total_features_contributed": total_features
+            },
+
+            "contributions": contributed_signs
+
+        }), 200
+
+    except Exception:
+
+        current_app.logger.exception(
+            "Specialist training statistics failed"
+        )
+
+        return jsonify({
+            "success": False,
+            "error": "Unable to fetch training statistics."
+        }), 500
+
+
+# ============================================================
+# SPECIALIST CONTRIBUTED DATA
+# ============================================================
+
+@signspecialist_bp.route("/specialist-data", methods=["GET"])
+def get_specialist_training_data():
+
+    try:
+
+        specialist_id = request.args.get("specialist_id")
+
+        if not specialist_id:
+            return jsonify({
+                "success": False,
+                "error": "Specialist ID is required."
+            }), 400
+
+        specialist_id = specialist_id.strip()
+
+        signs = list(signs_collection.find({}))
+
+        contributed_data = []
+
+        for sign in signs:
+
+            samples = sign.get("samples", [])
+
+            for index, sample in enumerate(samples):
+
+                if sample.get("trainer_id") != specialist_id:
+                    continue
+
+                contributed_data.append({
+
+    "sign_id": str(sign["_id"]),
+
+    "sign_name": sign.get("sign_name", ""),
+    "meaning": sign.get("meaning", ""),
+    "language": sign.get("language", ""),
+
+    "sample_index": index,
+
+    "frame_count": sample.get("frame_count", 0),
+    "feature_count": sample.get("feature_count", 0),
+
+    # Actual MediaPipe landmark vectors
+    "frames": sample.get("frames", []),
+
+    "created_at": sample.get("created_at")
+
+})
+
+        return jsonify({
+
+            "success": True,
+
+            "specialist_id": specialist_id,
+
+            "total_records": len(contributed_data),
+
+            "data": contributed_data
+
+        }), 200
+
+    except Exception:
+
+        current_app.logger.exception(
+            "Unable to fetch specialist contributed data"
+        )
+
+        return jsonify({
+            "success": False,
+            "error": "Unable to fetch specialist data."
+        }), 500
+
+
+# ============================================================
+# DELETE SPECIALIST CONTRIBUTED TRAINING DATA
+# ============================================================
+
+@signspecialist_bp.route("/specialist-data", methods=["DELETE"])
+def delete_specialist_training_data():
+
+    try:
+
+        data = request.get_json(silent=True) or {}
+
+        specialist_id = data.get("specialist_id")
+
+        if (
+            not isinstance(specialist_id, str)
+            or not specialist_id.strip()
+        ):
+
+            return jsonify({
+                "success": False,
+                "error": "Specialist ID is required."
+            }), 400
+
+        specialist_id = specialist_id.strip()
+
+        signs = list(signs_collection.find({}))
+
+        deleted_samples = 0
+        deleted_frames = 0
+        affected_signs = []
+
+        for sign in signs:
+
+            samples = sign.get("samples", [])
+
+            specialist_samples = [
+                sample for sample in samples
+                if sample.get("trainer_id") == specialist_id
+            ]
+
+            if not specialist_samples:
+                continue
+
+            remaining_samples = [
+                sample for sample in samples
+                if sample.get("trainer_id") != specialist_id
+            ]
+
+            sample_count = len(specialist_samples)
+
+            frame_count = sum(
+                sample.get("frame_count", 0)
+                for sample in specialist_samples
+            )
+
+            # Save deletion audit history
+
+            history_collection.insert_one({
+
+                "sign_id": str(sign["_id"]),
+
+                "sign_name": sign.get("sign_name", ""),
+                "meaning": sign.get("meaning", ""),
+
+                "specialist_id": specialist_id,
+
+                "action": "specialist_training_data_deleted",
+
+                "deleted_samples": sample_count,
+                "deleted_frames": frame_count,
+
+                "created_at": current_time()
+
+            })
+
+            deleted_samples += sample_count
+            deleted_frames += frame_count
+
+            affected_signs.append({
+
+                "sign_id": str(sign["_id"]),
+                "sign_name": sign.get("sign_name", ""),
+
+                "deleted_samples": sample_count,
+                "deleted_frames": frame_count,
+
+                "remaining_samples": len(remaining_samples)
+
+            })
+
+            # Preserve other specialists' training data.
+
+            if remaining_samples:
+
+                signs_collection.update_one(
+
+                    {"_id": sign["_id"]},
+
+                    {
+                        "$set": {
+                            "samples": remaining_samples,
+                            "total_samples": len(remaining_samples),
+                            "updated_at": current_time()
+                        }
+                    }
+
+                )
+
+            else:
+
+                # Remove sign only when no training samples remain.
+
+                signs_collection.delete_one({
+                    "_id": sign["_id"]
+                })
+
+        return jsonify({
+
+            "success": True,
+
+            "message": "Specialist training data deleted successfully.",
+
+            "specialist_id": specialist_id,
+
+            "deleted_statistics": {
+
+                "total_deleted_samples": deleted_samples,
+                "total_deleted_frames": deleted_frames,
+                "affected_signs": len(affected_signs)
+
+            },
+
+            "affected_signs": affected_signs
+
+        }), 200
+
+    except Exception:
+
+        current_app.logger.exception(
+            "Specialist training data deletion failed"
+        )
+
+        return jsonify({
+            "success": False,
+            "error": "Unable to delete specialist training data."
+        }), 500
+    # ============================================================
+# ALL SPECIALISTS TRAINING ANALYTICS
+# ============================================================
+
+@signspecialist_bp.route("/training-stats/all", methods=["GET"])
+def all_specialists_training_stats():
+
+    try:
+
+        signs = list(signs_collection.find({}))
+
+        specialists = {}
+
+        for sign in signs:
+
+            samples = sign.get("samples", [])
+
+            for sample in samples:
+
+                specialist_id = sample.get("trainer_id")
+
+                if not specialist_id:
+                    continue
+
+                if specialist_id not in specialists:
+
+                    specialists[specialist_id] = {
+
+                        "specialist_id": specialist_id,
+
+                        "total_signs": set(),
+
+                        "total_samples": 0,
+                        "total_frames": 0,
+                        "total_features": 0
+
+                    }
+
+                specialist = specialists[specialist_id]
+
+                specialist["total_signs"].add(
+                    str(sign["_id"])
+                )
+
+                specialist["total_samples"] += 1
+
+                specialist["total_frames"] += sample.get(
+                    "frame_count", 0
+                )
+
+                specialist["total_features"] += sample.get(
+                    "feature_count", 0
+                )
+
+        result = []
+
+        for specialist in specialists.values():
+
+            specialist["total_signs"] = len(
+                specialist["total_signs"]
+            )
+
+            result.append(specialist)
+
+        result.sort(
+            key=lambda x: x["total_samples"],
+            reverse=True
+        )
+
+        return jsonify({
+
+            "success": True,
+
+            "total_specialists": len(result),
+
+            "overall": {
+
+                "total_signs": len(signs),
+
+                "total_samples": sum(
+                    x["total_samples"] for x in result
+                ),
+
+                "total_frames": sum(
+                    x["total_frames"] for x in result
+                ),
+
+                "total_features": sum(
+                    x["total_features"] for x in result
+                )
+
+            },
+
+            "specialists": result
+
+        }), 200
+
+    except Exception:
+
+        current_app.logger.exception(
+            "All specialist analytics failed"
+        )
+
+        return jsonify({
+
+            "success": False,
+
+            "error": "Unable to fetch specialist analytics."
+
+        }), 500
