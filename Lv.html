@@ -1,0 +1,1652 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>SignBridge AI | Live Sign Recognition</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/holistic/holistic.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+<style>
+:root {
+    --bg: #000000;
+    --panel: #0a0a0a;
+    --panel2: #121212;
+    --border: #222222;
+    --border-active: #383838;
+    --text: #ffffff;
+    --muted: #8e8e93;
+    --accent: #00e5a0;
+    --accent-dim: rgba(0, 229, 160, 0.14);
+    --gold: #f5b041;
+    --gold-dim: rgba(245, 176, 65, 0.14);
+    --red: #ff453a;
+    --red-dim: rgba(255, 69, 58, 0.15);
+}
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+}
+
+body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Inter', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+}
+
+button, select {
+    font: inherit;
+}
+
+button {
+    border: 0;
+    cursor: pointer;
+}
+
+/* =========================================================
+   3-SECOND OPENING SCREEN (SPLASH)
+========================================================= */
+#splashScreen {
+    position: fixed;
+    inset: 0;
+    background: #000000;
+    z-index: 9999;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 24px;
+    transition: opacity 0.5s ease, visibility 0.5s ease;
+}
+
+#splashScreen.fade-out {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.splash-logo-wrap {
+    width: 96px;
+    height: 96px;
+    border-radius: 26px;
+    background: linear-gradient(145deg, #141414, #050505);
+    border: 1px solid #2b2b2b;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 20px;
+    box-shadow: 0 0 42px rgba(0, 229, 160, 0.2);
+    animation: pulseLogo 1.6s infinite alternate;
+}
+
+@keyframes pulseLogo {
+    from { transform: scale(0.96); box-shadow: 0 0 22px rgba(0, 229, 160, 0.12); }
+    to { transform: scale(1.04); box-shadow: 0 0 48px rgba(0, 229, 160, 0.3); }
+}
+
+.splash-title {
+    font-size: 30px;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+    margin-bottom: 6px;
+}
+
+.splash-title span {
+    color: var(--accent);
+}
+
+.splash-sub {
+    color: var(--muted);
+    font-size: 13px;
+    margin-bottom: 24px;
+}
+
+.splash-bar {
+    width: 220px;
+    height: 4px;
+    background: #1a1a1a;
+    border-radius: 99px;
+    overflow: hidden;
+}
+
+.splash-progress {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    animation: loadBar 3s linear forwards;
+}
+
+@keyframes loadBar {
+    0% { width: 0%; }
+    100% { width: 100%; }
+}
+
+/* =========================================================
+   APP LAYOUT
+========================================================= */
+.app {
+    max-width: 1500px;
+    margin: auto;
+    padding: 26px;
+}
+
+.header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 22px;
+}
+
+.brand-wrap {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.brand-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    background: var(--panel2);
+    border: 1px solid var(--border-active);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.logo {
+    font-size: 23px;
+    font-weight: 800;
+    letter-spacing: -0.4px;
+}
+
+.logo span {
+    color: var(--accent);
+}
+
+.header p {
+    color: var(--muted);
+    font-size: 12px;
+    margin-top: 3px;
+}
+
+.header-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.status {
+    padding: 10px 15px;
+    border: 1px solid var(--border);
+    background: var(--panel);
+    border-radius: 30px;
+    font-size: 12px;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--red);
+}
+
+.dot.online {
+    background: var(--accent);
+    box-shadow: 0 0 10px var(--accent);
+}
+
+.layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(320px, 0.85fr);
+    gap: 22px;
+}
+
+.card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 20px;
+    margin-bottom: 20px;
+}
+
+.card-title {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 16px;
+}
+
+.card-title h2 {
+    font-size: 16px;
+    font-weight: 700;
+}
+
+.card-title small {
+    color: var(--muted);
+    font-size: 11px;
+}
+
+/* =========================================================
+   CAMERA STAGE + FULLSCREEN CAPTION MODE
+========================================================= */
+.camera-stage {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    background: #030303;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+}
+
+.camera-stage video,
+.camera-stage canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    transform: scaleX(-1);
+}
+
+.camera-stage canvas {
+    pointer-events: none;
+}
+
+.placeholder {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    color: var(--muted);
+    font-size: 13px;
+    text-align: center;
+    padding: 20px;
+    z-index: 2;
+}
+
+.deaf-emblem-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 28px;
+    margin-bottom: 4px;
+}
+
+.hidden {
+    display: none !important;
+}
+
+/* FULLSCREEN HUD OVERLAYS (Hidden in normal view, visible in Fullscreen) */
+.fs-top-hud,
+.fs-bottom-hud,
+.fs-exit-btn {
+    display: none;
+}
+
+/* When Fullscreen is Active (Native Fullscreen OR Mobile Simulated Fullscreen) */
+.camera-stage.is-fullscreen {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100vw !important;
+    height: 100dvh !important;
+    max-width: none !important;
+    aspect-ratio: auto !important;
+    border-radius: 0 !important;
+    border: none !important;
+    background: #000000 !important;
+    z-index: 8888 !important;
+}
+
+.camera-stage.is-fullscreen video,
+.camera-stage.is-fullscreen canvas {
+    object-fit: cover;
+}
+
+.camera-stage.is-fullscreen .fs-top-hud {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    position: absolute;
+    top: max(18px, env(safe-area-inset-top));
+    left: 16px;
+    right: 16px;
+    z-index: 10;
+    pointer-events: none;
+}
+
+.fs-meaning-pill {
+    background: rgba(0, 0, 0, 0.78);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(0, 229, 160, 0.45);
+    border-radius: 16px;
+    padding: 12px 20px;
+    max-width: 92%;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.65);
+}
+
+.fs-sign-tag {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 4px;
+}
+
+.fs-meaning-text {
+    font-size: 22px;
+    font-weight: 800;
+    color: #ffffff;
+    line-height: 1.25;
+}
+
+.camera-stage.is-fullscreen .fs-bottom-hud {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    position: absolute;
+    bottom: max(22px, env(safe-area-inset-bottom));
+    left: 16px;
+    right: 16px;
+    z-index: 10;
+}
+
+.fs-caption-box {
+    background: rgba(0, 0, 0, 0.82);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 14px;
+    padding: 12px 18px;
+    width: 100%;
+    max-width: 680px;
+    text-align: center;
+    pointer-events: none;
+}
+
+.fs-caption-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--gold);
+    font-weight: 700;
+    margin-bottom: 4px;
+}
+
+.fs-caption-text {
+    font-size: 17px;
+    font-weight: 600;
+    color: #ffffff;
+    line-height: 1.4;
+}
+
+.fs-controls-bar {
+    display: flex;
+    gap: 10px;
+    pointer-events: auto;
+}
+
+.fs-btn {
+    padding: 11px 16px;
+    border-radius: 99px;
+    font-size: 12px;
+    font-weight: 700;
+    background: rgba(18, 18, 18, 0.9);
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    backdrop-filter: blur(8px);
+}
+
+.fs-btn.active-rec {
+    background: var(--red);
+    border-color: var(--red);
+}
+
+.fs-btn.exit {
+    background: #ffffff;
+    color: #000000;
+    border-color: #ffffff;
+}
+
+/* =========================================================
+   CONTROLS & BUTTONS
+========================================================= */
+.controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 15px;
+}
+
+.btn {
+    padding: 12px 16px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    font-weight: 700;
+    transition: 0.2s;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+
+.btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+    opacity: 0.92;
+}
+
+.primary {
+    background: var(--accent);
+    color: #000000;
+}
+
+.success {
+    background: #ffffff;
+    color: #000000;
+}
+
+.danger {
+    background: var(--red);
+    color: #ffffff;
+}
+
+.secondary {
+    background: var(--panel2);
+    border: 1px solid var(--border-active);
+    color: #ffffff;
+}
+
+.gold-btn {
+    background: var(--gold-dim);
+    border: 1px solid rgba(245, 176, 65, 0.45);
+    color: var(--gold);
+}
+
+.btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+/* =========================================================
+   DETECTION GRID & DEAF SIGN LOGOS BAR
+========================================================= */
+.detection-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 9px;
+    margin-top: 15px;
+}
+
+.detection {
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    padding: 12px 7px;
+    text-align: center;
+    border-radius: 10px;
+}
+
+.detection.priority {
+    border-color: rgba(0, 229, 160, 0.32);
+}
+
+.detection strong {
+    display: block;
+    font-size: 11px;
+    margin-bottom: 5px;
+}
+
+.detection span {
+    color: var(--red);
+    font-size: 10px;
+    font-weight: 600;
+}
+
+.detection span.detected {
+    color: var(--accent);
+}
+
+.deaf-strip {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 9px;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+}
+
+.deaf-badge {
+    background: #050505;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 9px 6px;
+    text-align: center;
+}
+
+.deaf-badge .icon {
+    font-size: 20px;
+    margin-bottom: 3px;
+}
+
+.deaf-badge .title {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #e5e5ea;
+}
+
+.deaf-badge .sub {
+    font-size: 9.5px;
+    color: var(--muted);
+}
+
+/* =========================================================
+   RESULT BOX & SENTENCE BUILDER
+========================================================= */
+.result-box {
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 20px;
+    min-height: 195px;
+    text-align: center;
+}
+
+.result-label {
+    color: var(--muted);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.result-name {
+    font-size: 30px;
+    font-weight: 800;
+    margin: 12px 0 6px;
+    overflow-wrap: anywhere;
+}
+
+.result-meaning {
+    font-size: 20px;
+    color: var(--accent);
+    font-weight: 700;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.result-state {
+    color: var(--muted);
+    font-size: 12px;
+    margin-top: 12px;
+    line-height: 1.55;
+}
+
+.confidence {
+    margin-top: 18px;
+    text-align: left;
+}
+
+.confidence-top {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    margin-bottom: 8px;
+}
+
+.progress {
+    height: 8px;
+    background: #222222;
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+.progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.3s;
+}
+
+.sentence {
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    min-height: 88px;
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+
+.sentence-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+}
+
+/* =========================================================
+   SETTINGS, STATS & HISTORY
+========================================================= */
+.form-label {
+    display: block;
+    color: #d1d1d6;
+    font-size: 12px;
+    font-weight: 600;
+    margin-bottom: 8px;
+}
+
+.select {
+    width: 100%;
+    padding: 12px 13px;
+    background: var(--panel2);
+    color: #ffffff;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    outline: none;
+}
+
+.select:focus {
+    border-color: var(--accent);
+}
+
+.info {
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.65;
+    margin-top: 12px;
+}
+
+.history {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    max-height: 320px;
+    overflow: auto;
+}
+
+.history-item {
+    padding: 12px;
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+}
+
+.history-item strong {
+    display: block;
+    font-size: 12.5px;
+    margin-bottom: 4px;
+}
+
+.history-item small {
+    color: var(--muted);
+    font-size: 10.5px;
+    line-height: 1.5;
+}
+
+.empty {
+    color: var(--muted);
+    font-size: 12px;
+    text-align: center;
+    padding: 20px;
+}
+
+.message {
+    display: none;
+    padding: 12px;
+    border-radius: 10px;
+    font-size: 12px;
+    margin-top: 13px;
+    line-height: 1.5;
+}
+
+.message.error {
+    display: block;
+    background: var(--red-dim);
+    border: 1px solid rgba(255, 69, 58, 0.35);
+    color: #ff8a80;
+}
+
+.message.success {
+    display: block;
+    background: var(--accent-dim);
+    border: 1px solid rgba(0, 229, 160, 0.3);
+    color: var(--accent);
+}
+
+.stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 9px;
+}
+
+.stats .history-item {
+    text-align: center;
+}
+
+.stats strong {
+    font-size: 20px;
+    color: var(--accent);
+}
+
+/* =========================================================
+   MOBILE RESPONSIVENESS
+========================================================= */
+@media (max-width: 960px) {
+    .layout {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 600px) {
+    .app {
+        padding: 14px;
+    }
+
+    .header {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .camera-stage {
+        aspect-ratio: 4 / 3;
+    }
+
+    .detection-grid,
+    .deaf-strip {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    .controls .btn {
+        flex: 1 1 45%;
+    }
+
+    .result-name {
+        font-size: 24px;
+    }
+
+    .result-meaning {
+        font-size: 18px;
+    }
+
+    .fs-meaning-text {
+        font-size: 19px;
+    }
+
+    .fs-caption-text {
+        font-size: 15px;
+    }
+}
+</style>
+</head>
+<body>
+
+<!-- =========================================================
+     3-SECOND OPENING SPLASH SCREEN
+========================================================= -->
+<div id="splashScreen">
+    <div class="splash-logo-wrap">
+        <svg width="50" height="50" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="6" y="6" width="52" height="52" rx="14" stroke="#00E5A0" stroke-width="3"/>
+            <path d="M22 38V24C22 22.3431 23.3431 21 25 21C26.6569 21 28 22.3431 28 24V34" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+            <path d="M28 32V20C28 18.3431 29.3431 17 31 17C32.6569 17 34 18.3431 34 20V34" stroke="#00E5A0" stroke-width="3" stroke-linecap="round"/>
+            <path d="M34 32V22C34 20.3431 35.3431 19 37 19C38.6569 19 40 20.3431 40 22V36C40 42.6274 34.6274 48 28 48H26C21.5817 48 18 44.4183 18 40V34C18 32.3431 19.3431 31 21 31C22.6569 31 24 32.3431 24 34" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+            <circle cx="46" cy="18" r="3" fill="#00E5A0"/>
+        </svg>
+    </div>
+    <div class="splash-title">Sign<span>Bridge</span> AI</div>
+    <div class="splash-sub">Real-Time Deaf & Sign Language Translation</div>
+    <div class="splash-bar">
+        <div class="splash-progress"></div>
+    </div>
+</div>
+
+<!-- =========================================================
+     MAIN APPLICATION
+========================================================= -->
+<div class="app">
+
+    <header class="header">
+        <div class="brand-wrap">
+            <div class="brand-icon">
+                <svg width="24" height="24" viewBox="0 0 64 64" fill="none">
+                    <path d="M22 38V24C22 22.3 23.3 21 25 21C26.7 21 28 22.3 28 24V34" stroke="#FFF" stroke-width="4" stroke-linecap="round"/>
+                    <path d="M28 32V20C28 18.3 29.3 17 31 17C32.7 17 34 18.3 34 20V34" stroke="#00E5A0" stroke-width="4" stroke-linecap="round"/>
+                    <path d="M34 32V22C34 20.3 35.3 19 37 19C38.7 19 40 20.3 40 22V36C40 42.6 34.6 48 28 48H26C21.6 48 18 44.4 18 40V34" stroke="#FFF" stroke-width="4" stroke-linecap="round"/>
+                </svg>
+            </div>
+            <div>
+                <div class="logo">Sign<span>Bridge</span> AI</div>
+                <p>Live Deaf Accessibility & Gesture Recognition Engine</p>
+            </div>
+        </div>
+
+        <div class="header-right">
+            <div class="status">
+                <span class="dot" id="backendDot"></span>
+                <span id="backendStatus">Checking backend...</span>
+            </div>
+        </div>
+    </header>
+
+    <div class="layout">
+
+        <!-- LEFT COLUMN: CAMERA, RESULT & SENTENCE -->
+        <section>
+            <div class="card">
+                <div class="card-title">
+                    <h2>🤟 Live Gesture Recognition Camera</h2>
+                    <small>Hand & Upper-Body Tracking</small>
+                </div>
+
+                <!-- CAMERA STAGE (Supports Fullscreen Caption Mode) -->
+                <div class="camera-stage" id="cameraStage">
+                    <video id="inputVideo" autoplay muted playsinline></video>
+                    <canvas id="outputCanvas"></canvas>
+
+                    <!-- FULLSCREEN TOP HUD: CURRENT DETECTED MEANING -->
+                    <div class="fs-top-hud">
+                        <div class="fs-meaning-pill">
+                            <div class="fs-sign-tag" id="fsSignName">READY TO TRANSLATE</div>
+                            <div class="fs-meaning-text" id="fsMeaningText">Perform a sign gesture...</div>
+                        </div>
+                    </div>
+
+                    <!-- FULLSCREEN BOTTOM HUD: LIVE CAPTION SENTENCE + CONTROLS -->
+                    <div class="fs-bottom-hud">
+                        <div class="fs-caption-box">
+                            <div class="fs-caption-label">🤟 Live Caption / Possible Sentence</div>
+                            <div class="fs-caption-text" id="fsSentenceText">Your detected sign meanings will build up here.</div>
+                        </div>
+                        <div class="fs-controls-bar">
+                            <button type="button" class="fs-btn" id="fsRecognizeBtn">▶ Start Recognition</button>
+                            <button type="button" class="fs-btn" id="fsClearBtn">Clear</button>
+                            <button type="button" class="fs-btn exit" id="exitFullscreenBtn">✕ Exit Full Screen</button>
+                        </div>
+                    </div>
+
+                    <!-- PLACEHOLDER WHEN CAMERA IS OFF -->
+                    <div class="placeholder" id="placeholder">
+                        <div class="deaf-emblem-row">
+                            <span>🤟</span>
+                            <span>👋</span>
+                            <span>🤲</span>
+                            <span>🧏</span>
+                        </div>
+                        <strong>Camera is currently off</strong>
+                        <span>Start camera to recognize hand gestures & translate sign language in real time.</span>
+                    </div>
+                </div>
+
+                <!-- CAMERA CONTROLS INCLUDING FULLSCREEN BUTTON -->
+                <div class="controls">
+                    <button class="btn primary" id="startBtn">📷 Start Camera</button>
+                    <button class="btn success" id="recognizeBtn" disabled>▶ Start Recognition</button>
+                    <button class="btn gold-btn" id="fullscreenBtn">⛶ Full Screen Caption Mode</button>
+                    <button class="btn danger" id="stopBtn" disabled>⏹ Stop</button>
+                </div>
+
+                <!-- TRACKING INDICATORS -->
+                <div class="detection-grid">
+                    <div class="detection priority">
+                        <strong>LEFT HAND</strong>
+                        <span id="leftStatus">Not detected</span>
+                    </div>
+                    <div class="detection priority">
+                        <strong>RIGHT HAND</strong>
+                        <span id="rightStatus">Not detected</span>
+                    </div>
+                    <div class="detection">
+                        <strong>UPPER BODY</strong>
+                        <span id="poseStatus">Not detected</span>
+                    </div>
+                    <div class="detection">
+                        <strong>EXPRESSION</strong>
+                        <span id="faceStatus">Not detected</span>
+                    </div>
+                </div>
+
+                <!-- DEAF ACCESSIBILITY GESTURE GUIDE -->
+                <div class="deaf-strip">
+                    <div class="deaf-badge">
+                        <div class="icon">🧏</div>
+                        <div class="title">Deaf First</div>
+                        <div class="sub">Visual Captions</div>
+                    </div>
+                    <div class="deaf-badge">
+                        <div class="icon">🤟</div>
+                        <div class="title">ISL / ASL</div>
+                        <div class="sub">Hand Tracking</div>
+                    </div>
+                    <div class="deaf-badge">
+                        <div class="icon">👋</div>
+                        <div class="title">Greetings</div>
+                        <div class="sub">Hello / Namaste</div>
+                    </div>
+                    <div class="deaf-badge">
+                        <div class="icon">🙏</div>
+                        <div class="title">Polite Signs</div>
+                        <div class="sub">Please / Thanks</div>
+                    </div>
+                </div>
+
+                <p class="info">
+                    💡 Mobile Tip: Tap <strong>Full Screen Caption Mode</strong> for distraction-free full-screen gesture lines with live meaning at the top and subtitle captions at the bottom.
+                </p>
+            </div>
+
+            <!-- RECOGNITION RESULT CARD -->
+            <div class="card">
+                <div class="card-title">
+                    <h2>Recognition Result</h2>
+                    <small id="recognitionStatus">Idle</small>
+                </div>
+                <div class="result-box">
+                    <div class="result-label" id="resultLabel">Closest trained sign</div>
+                    <div class="result-name" id="resultName">Waiting...</div>
+                    <div class="result-meaning" id="resultMeaning">Start recognition to begin.</div>
+                    <div class="result-state" id="resultState">No gesture analyzed yet.</div>
+                    <div class="confidence">
+                        <div class="confidence-top">
+                            <span>Similarity Score (not probability)</span>
+                            <strong id="confidenceText">0%</strong>
+                        </div>
+                        <div class="progress">
+                            <div class="progress-bar" id="confidenceBar"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- POSSIBLE SENTENCE CARD -->
+            <div class="card">
+                <div class="card-title">
+                    <h2>Possible Sentence (Live Captions)</h2>
+                    <small>Built from detected signs</small>
+                </div>
+                <div class="sentence" id="sentenceOutput">Your detected sign meanings will build up here.</div>
+                <div class="sentence-actions">
+                    <button class="btn secondary" id="copySentenceBtn">📋 Copy Sentence</button>
+                    <button class="btn secondary" id="clearSentenceBtn">🗑 Clear Sentence</button>
+                </div>
+                <p class="info">
+                    Sentence construction combines detected sign meanings into readable phrases.
+                </p>
+            </div>
+        </section>
+
+        <!-- RIGHT COLUMN: SETTINGS, STATS & HISTORY -->
+        <section>
+            <div class="card">
+                <div class="card-title">
+                    <h2>Recognition Settings</h2>
+                </div>
+
+                <label class="form-label">Matching Threshold</label>
+                <select id="threshold" class="select">
+                    <option value="1" selected>1% — Show closest candidate</option>
+                    <option value="5">5% — Show closest candidate</option>
+                    <option value="20">20% — Loose match</option>
+                    <option value="55">55% — Moderate confirmation</option>
+                    <option value="70">70% — Strict confirmation</option>
+                    <option value="75">75% — Very strict</option>
+                </select>
+                <p class="info">
+                    A low threshold returns the closest candidate even at 1–2% similarity so you always see the nearest trained match.
+                </p>
+                <br>
+
+                <label class="form-label">Sign Language</label>
+                <select id="language" class="select">
+                    <option value="ISL">Indian Sign Language (ISL)</option>
+                    <option value="ASL">American Sign Language (ASL)</option>
+                </select>
+                <br><br>
+
+                <label class="form-label">Recognition Window</label>
+                <select id="windowSize" class="select">
+                    <option value="20">20 frames — Faster</option>
+                    <option value="30" selected>30 frames — Balanced</option>
+                    <option value="40">40 frames — Longer movement</option>
+                    <option value="50">50 frames — Detailed movement</option>
+                </select>
+
+                <div id="messageBox" class="message"></div>
+            </div>
+
+            <div class="card">
+                <div class="card-title">
+                    <h2>Live Statistics</h2>
+                </div>
+                <div class="stats">
+                    <div class="history-item">
+                        <strong id="frameCount">0</strong>
+                        <small>Frames</small>
+                    </div>
+                    <div class="history-item">
+                        <strong id="requestCount">0</strong>
+                        <small>Requests</small>
+                    </div>
+                    <div class="history-item">
+                        <strong id="matchCount">0</strong>
+                        <small>Matches</small>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-title">
+                    <h2>All Recognition Replies</h2>
+                    <button class="btn secondary" style="padding: 8px 12px; font-size: 11px;" id="clearHistoryBtn">Clear Saved</button>
+                </div>
+                <div class="history" id="historyList">
+                    <div class="empty">No recognition replies saved yet.</div>
+                </div>
+                <p class="info">
+                    Every backend recognition response is saved in this browser's local storage.
+                </p>
+            </div>
+        </section>
+
+    </div>
+</div>
+
+<script>
+/* ================= 3-SECOND SPLASH SCREEN ================= */
+window.addEventListener("load", () => {
+    setTimeout(() => {
+        const splash = document.getElementById("splashScreen");
+        if (splash) splash.classList.add("fade-out");
+    }, 3000);
+});
+
+/* ================= CONFIG ================= */
+const API_BASE = "https://signbridge-o1cy.onrender.com";
+const API = `${API_BASE}/api/signspecialist`;
+const CAPTURE_INTERVAL = 150;
+const RECOGNITION_INTERVAL = 2500;
+const STORAGE_KEY = "signbridge_live_recognition_v2";
+const SENTENCE_KEY = "signbridge_live_sentence_v2";
+const FACE_INDICES = [10, 33, 133, 144, 145, 152, 153, 154, 155, 159, 160, 161, 263, 362, 373, 374, 380, 381, 386, 387];
+
+/* ================= STATE ================= */
+const video = document.getElementById("inputVideo");
+const canvas = document.getElementById("outputCanvas");
+const ctx = canvas.getContext("2d");
+const cameraStage = document.getElementById("cameraStage");
+
+let holistic = null, stream = null, cameraActive = false, recognitionActive = false, processing = false, recognitionBusy = false;
+let frameBuffer = [], lastCapture = 0, lastRecognition = 0, requestCount = 0, matchCount = 0, lastMatchKey = "", lastAcceptedAt = 0;
+let savedReplies = loadJSON(STORAGE_KEY, []), sentenceItems = loadJSON(SENTENCE_KEY, []);
+
+/* ================= HELPERS ================= */
+function loadJSON(key, fallback) {
+    try {
+        const v = JSON.parse(localStorage.getItem(key));
+        return Array.isArray(v) ? v : fallback;
+    } catch (_) {
+        return fallback;
+    }
+}
+
+function saveJSON(key, value) {
+    try {
+        localStorage.setItem(key, JSON.stringify(value));
+    } catch (e) {
+        console.warn("Local storage unavailable/full", e);
+    }
+}
+
+function showMessage(message, type) {
+    const box = document.getElementById("messageBox");
+    box.textContent = message;
+    box.className = message ? `message ${type}` : "message";
+}
+
+function updateDetection(id, detected) {
+    const el = document.getElementById(id);
+    el.textContent = detected ? "Detected ✓" : "Not detected";
+    el.classList.toggle("detected", detected);
+}
+
+function firstObject(...items) {
+    return items.find(x => x && typeof x === "object") || null;
+}
+
+function cleanText(value) {
+    return String(value ?? "").replace(/\s+/g, " ").trim();
+}
+
+function renderSentence() {
+    const parts = sentenceItems.map(x => cleanText(x.meaning || x.name)).filter(Boolean);
+    let text = parts.join(" ");
+    text = text.replace(/\s+([,.!?])/g, "$1").replace(/\s+/g, " ").trim();
+    if (text && !/[.!?]$/.test(text)) text += ".";
+    const finalDisplay = text || "Your detected sign meanings will build up here.";
+    document.getElementById("sentenceOutput").textContent = finalDisplay;
+    document.getElementById("fsSentenceText").textContent = finalDisplay;
+    saveJSON(SENTENCE_KEY, sentenceItems);
+}
+
+function addToSentence(sign) {
+    const name = cleanText(sign.sign_name || sign.name || sign.label);
+    const meaning = cleanText(sign.meaning || sign.translation || sign.text || name);
+    const key = String(sign.sign_id || name || meaning).toLowerCase();
+    const now = Date.now();
+    const previous = sentenceItems[sentenceItems.length - 1];
+    if (previous && previous.key === key && now - previous.time < 7000) return;
+    sentenceItems.push({ key, name, meaning, time: now });
+    if (sentenceItems.length > 40) sentenceItems = sentenceItems.slice(-40);
+    renderSentence();
+}
+
+/* ================= FULLSCREEN MODE (MOBILE + DESKTOP) ================= */
+async function enterFullscreenMode() {
+    if (!cameraActive) {
+        await startCamera();
+    }
+    cameraStage.classList.add("is-fullscreen");
+    document.body.style.overflow = "hidden";
+
+    if (cameraStage.requestFullscreen) {
+        try {
+            await cameraStage.requestFullscreen();
+        } catch (_) {
+            // Fallback CSS fixed fullscreen already active for iOS Safari
+        }
+    } else if (cameraStage.webkitRequestFullscreen) {
+        try {
+            cameraStage.webkitRequestFullscreen();
+        } catch (_) {}
+    }
+}
+
+async function exitFullscreenMode() {
+    cameraStage.classList.remove("is-fullscreen");
+    document.body.style.overflow = "";
+
+    if (document.fullscreenElement) {
+        try {
+            await document.exitFullscreen();
+        } catch (_) {}
+    } else if (document.webkitFullscreenElement) {
+        try {
+            document.webkitExitFullscreen();
+        } catch (_) {}
+    }
+}
+
+document.addEventListener("fullscreenchange", () => {
+    if (!document.fullscreenElement) {
+        cameraStage.classList.remove("is-fullscreen");
+        document.body.style.overflow = "";
+    }
+});
+
+/* ================= FEATURE EXTRACTION ================= */
+function extractFeatures(results) {
+    const pose = results.poseLandmarks;
+    if (!pose || pose.length < 33) return null;
+    const leftShoulder = pose[11], rightShoulder = pose[12];
+    if (!leftShoulder || !rightShoulder) return null;
+    const centerX = (leftShoulder.x + rightShoulder.x) / 2, centerY = (leftShoulder.y + rightShoulder.y) / 2;
+    const scale = Math.max(Math.hypot(leftShoulder.x - rightShoulder.x, leftShoulder.y - rightShoulder.y), 0.001);
+    const features = [];
+
+    for (const landmark of pose) {
+        features.push((landmark.x - centerX) / scale, (landmark.y - centerY) / scale, landmark.z / scale, landmark.visibility ?? 0);
+    }
+
+    const face = results.faceLandmarks;
+    for (const index of FACE_INDICES) {
+        const p = face?.[index];
+        if (p) features.push((p.x - centerX) / scale, (p.y - centerY) / scale, p.z / scale);
+        else features.push(0, 0, 0);
+    }
+
+    const left = results.leftHandLandmarks, right = results.rightHandLandmarks;
+    for (let i = 0; i < 21; i++) {
+        const p = left?.[i];
+        if (p) features.push((p.x - centerX) / scale, (p.y - centerY) / scale, p.z / scale);
+        else features.push(0, 0, 0);
+    }
+    for (let i = 0; i < 21; i++) {
+        const p = right?.[i];
+        if (p) features.push((p.x - centerX) / scale, (p.y - centerY) / scale, p.z / scale);
+        else features.push(0, 0, 0);
+    }
+    return features;
+}
+
+/* ================= MEDIAPIPE RENDERING ================= */
+function onResults(results) {
+    if (!cameraActive) return;
+    const width = video.videoWidth, height = video.videoHeight;
+    if (!width || !height) return;
+    if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+    }
+
+    ctx.clearRect(0, 0, width, height);
+
+    // Subtle upper-body movement lines
+    if (results.poseLandmarks) {
+        drawConnectors(ctx, results.poseLandmarks, POSE_CONNECTIONS, {
+            color: "rgba(255, 255, 255, 0.28)",
+            lineWidth: 2
+        });
+    }
+
+    // Highlighted Left Hand Gesture Lines
+    if (results.leftHandLandmarks) {
+        drawConnectors(ctx, results.leftHandLandmarks, HAND_CONNECTIONS, {
+            color: "#00e5a0",
+            lineWidth: 4
+        });
+        drawLandmarks(ctx, results.leftHandLandmarks, {
+            color: "#ffffff",
+            radius: 3.5
+        });
+    }
+
+    // Highlighted Right Hand Gesture Lines
+    if (results.rightHandLandmarks) {
+        drawConnectors(ctx, results.rightHandLandmarks, HAND_CONNECTIONS, {
+            color: "#f5b041",
+            lineWidth: 4
+        });
+        drawLandmarks(ctx, results.rightHandLandmarks, {
+            color: "#ffffff",
+            radius: 3.5
+        });
+    }
+
+    updateDetection("faceStatus", !!results.faceLandmarks);
+    updateDetection("poseStatus", !!results.poseLandmarks);
+    updateDetection("leftStatus", !!results.leftHandLandmarks);
+    updateDetection("rightStatus", !!results.rightHandLandmarks);
+
+    const now = Date.now();
+    if (recognitionActive && now - lastCapture >= CAPTURE_INTERVAL) {
+        const features = extractFeatures(results);
+        if (features) {
+            frameBuffer.push(features);
+            const max = Number(document.getElementById("windowSize").value);
+            if (frameBuffer.length > max) frameBuffer.shift();
+            lastCapture = now;
+            document.getElementById("frameCount").textContent = frameBuffer.length;
+        }
+    }
+}
+
+/* ================= CAMERA CONTROL ================= */
+async function startCamera() {
+    try {
+        if (cameraActive) return;
+        if (!window.Holistic) throw new Error("MediaPipe failed to load. Refresh and try again.");
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error("Camera access requires HTTPS or localhost.");
+
+        stream = await navigator.mediaDevices.getUserMedia({
+            video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+            audio: false
+        });
+
+        video.srcObject = stream;
+        await video.play();
+
+        holistic = new Holistic({
+            locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/holistic/${file}`
+        });
+        holistic.setOptions({
+            modelComplexity: 1,
+            smoothLandmarks: true,
+            enableSegmentation: false,
+            smoothSegmentation: false,
+            refineFaceLandmarks: false,
+            minDetectionConfidence: 0.6,
+            minTrackingConfidence: 0.6
+        });
+
+        holistic.onResults(onResults);
+        cameraActive = true;
+
+        document.getElementById("placeholder").classList.add("hidden");
+        document.getElementById("startBtn").disabled = true;
+        document.getElementById("stopBtn").disabled = false;
+        document.getElementById("recognizeBtn").disabled = false;
+
+        processCamera();
+    } catch (error) {
+        console.error(error);
+        showMessage(error.message, "error");
+        stopCamera();
+    }
+}
+
+async function processCamera() {
+    while (cameraActive) {
+        if (video.readyState >= 2 && !processing) {
+            processing = true;
+            try {
+                await holistic.send({ image: video });
+            } catch (e) {
+                console.error(e);
+            } finally {
+                processing = false;
+            }
+        }
+        await new Promise(r => setTimeout(r, 20));
+    }
+}
+
+function stopCamera() {
+    recognitionActive = false;
+    cameraActive = false;
+    processing = false;
+
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = null;
+    video.srcObject = null;
+
+    if (holistic) {
+        holistic.close();
+        holistic = null;
+    }
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    frameBuffer = [];
+    document.getElementById("frameCount").textContent = "0";
+    document.getElementById("placeholder").classList.remove("hidden");
+    document.getElementById("startBtn").disabled = false;
+    document.getElementById("stopBtn").disabled = true;
+    document.getElementById("recognizeBtn").disabled = true;
+    syncRecognitionButtons(false);
+    document.getElementById("recognitionStatus").textContent = "Idle";
+    exitFullscreenMode();
+}
+
+function syncRecognitionButtons(active) {
+    const mainBtn = document.getElementById("recognizeBtn");
+    const fsBtn = document.getElementById("fsRecognizeBtn");
+
+    if (active) {
+        mainBtn.textContent = "■ Stop Recognition";
+        mainBtn.className = "btn danger";
+        fsBtn.textContent = "■ Stop";
+        fsBtn.classList.add("active-rec");
+    } else {
+        mainBtn.textContent = "▶ Start Recognition";
+        mainBtn.className = "btn success";
+        fsBtn.textContent = "▶ Start Recognition";
+        fsBtn.classList.remove("active-rec");
+    }
+}
+
+/* ================= RECOGNITION ================= */
+function toggleRecognition() {
+    if (!cameraActive) {
+        showMessage("Start camera first.", "error");
+        return;
+    }
+    recognitionActive = !recognitionActive;
+    frameBuffer = [];
+    lastCapture = 0;
+    lastRecognition = 0;
+    lastMatchKey = "";
+
+    syncRecognitionButtons(recognitionActive);
+
+    if (recognitionActive) {
+        document.getElementById("recognitionStatus").textContent = "Collecting gesture frames...";
+        document.getElementById("resultName").textContent = "Analyzing...";
+        document.getElementById("resultMeaning").textContent = "Perform a sign in front of the camera.";
+        document.getElementById("resultState").textContent = "Waiting for landmark frames.";
+        document.getElementById("fsSignName").textContent = "LISTENING FOR GESTURE...";
+        document.getElementById("fsMeaningText").textContent = "Show hand sign clearly";
+        recognitionLoop();
+    } else {
+        document.getElementById("recognitionStatus").textContent = "Stopped";
+        document.getElementById("resultState").textContent = "Recognition paused.";
+        document.getElementById("fsSignName").textContent = "PAUSED";
+    }
+}
+
+async function recognitionLoop() {
+    while (recognitionActive && cameraActive) {
+        const needed = Number(document.getElementById("windowSize").value);
+        if (frameBuffer.length >= Math.min(10, needed) && !recognitionBusy && Date.now() - lastRecognition >= RECOGNITION_INTERVAL) {
+            await recognizeCurrentGesture();
+        }
+        await new Promise(r => setTimeout(r, 250));
+    }
+}
+
+async function recognizeCurrentGesture() {
+    if (recognitionBusy) return;
+    recognitionBusy = true;
+    lastRecognition = Date.now();
+    requestCount++;
+    document.getElementById("requestCount").textContent = requestCount;
+
+    try {
+        const response = await fetch(`${API}/recognize`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                frames: frameBuffer.slice(),
+                threshold: Number(document.getElementById("threshold").value),
+                language: document.getElementById("language").value
+            })
+        });
+        const result = await response.json();
+        if (!response.ok || result.success === false) throw new Error(result.error || "Recognition request failed.");
+        handleRecognitionReply(result);
+    } catch (error) {
+        console.error(error);
+        showMessage(error.message, "error");
+        document.getElementById("recognitionStatus").textContent = "Recognition error";
+    } finally {
+        recognitionBusy = false;
+    }
+}
+
+function normalizeCandidate(result) {
+    const candidate = firstObject(
+        result.sign, result.best_candidate, result.candidate, result.match, result.best_match,
+        result.result?.sign, result.result?.best_candidate, result.data?.sign, result.data?.best_candidate
+    );
+    if (candidate) {
+        return {
+            sign_id: candidate.sign_id || candidate.id || candidate._id || "",
+            sign_name: cleanText(candidate.sign_name || candidate.name || candidate.label || candidate.sign || "Closest candidate"),
+            meaning: cleanText(candidate.meaning || candidate.translation || candidate.description || candidate.text || ""),
+            similarity: Number(candidate.similarity ?? candidate.score ?? result.similarity ?? result.score ?? 0)
+        };
+    }
+    const name = cleanText(result.sign_name || result.name || result.label);
+    if (name) {
+        return {
+            sign_id: result.sign_id || "",
+            sign_name: name,
+            meaning: cleanText(result.meaning || result.translation || ""),
+            similarity: Number(result.similarity ?? result.score ?? 0)
+        };
+    }
+    return null;
+}
+
+function handleRecognitionReply(result) {
+    const candidate = normalizeCandidate(result);
+    const status = String(result.status || "").toLowerCase();
+    const isConfirmed = !!(result.recognized === true || status === "recognized" || result.matched === true);
+    const hasCandidate = !!candidate && !!candidate.sign_name;
+
+    const entry = {
+        time: new Date().toISOString(),
+        status: status || (isConfirmed ? "recognized" : hasCandidate ? "tentative" : "no_match"),
+        candidate: candidate,
+        raw: result
+    };
+    savedReplies.unshift(entry);
+    if (savedReplies.length > 300) savedReplies = savedReplies.slice(0, 300);
+    saveJSON(STORAGE_KEY, savedReplies);
+    renderHistory();
+
+    if (hasCandidate) {
+        displayCandidate(candidate, isConfirmed);
+        const key = String(candidate.sign_id || candidate.sign_name).toLowerCase();
+        const now = Date.now();
+        if (isConfirmed) {
+            if (key !== lastMatchKey || now - lastAcceptedAt > 5000) {
+                matchCount++;
+                document.getElementById("matchCount").textContent = matchCount;
+                lastMatchKey = key;
+                lastAcceptedAt = now;
+                addToSentence(candidate);
+            }
+        } else if (key !== lastMatchKey) {
+            lastMatchKey = key;
+            lastAcceptedAt = now;
+            addToSentence(candidate);
+        }
+    } else {
+        displayNoCandidate(result);
+        lastMatchKey = "";
+    }
+}
+
+function displayCandidate(sign, confirmed) {
+    const score = Math.max(0, Math.min(100, Number(sign.similarity) || 0));
+    const meaningText = sign.meaning || sign.sign_name;
+
+    document.getElementById("resultLabel").textContent = confirmed ? "Confirmed trained sign" : "Closest possible sign";
+    document.getElementById("resultName").textContent = sign.sign_name;
+    document.getElementById("resultMeaning").textContent = meaningText;
+    document.getElementById("resultState").textContent = confirmed
+        ? `Confirmed match · Similarity score: ${score}%.`
+        : `Closest candidate (${score}% similarity) — verify gesture if needed.`;
+    document.getElementById("confidenceText").textContent = `${score}%`;
+    document.getElementById("confidenceBar").style.width = `${score}%`;
+    document.getElementById("recognitionStatus").textContent = confirmed ? "Gesture recognized ✓" : "Closest candidate";
+
+    // Sync Fullscreen Top HUD
+    document.getElementById("fsSignName").textContent = `${sign.sign_name} · ${score}%`;
+    document.getElementById("fsMeaningText").textContent = meaningText;
+}
+
+function displayNoCandidate(result) {
+    document.getElementById("resultLabel").textContent = "Recognition reply";
+    document.getElementById("resultName").textContent = "No candidate available";
+    document.getElementById("resultMeaning").textContent = "No trained sign could be compared.";
+    document.getElementById("resultState").textContent = cleanText(result.message || result.error || "No compatible trained gesture found.");
+    document.getElementById("confidenceText").textContent = "0%";
+    document.getElementById("confidenceBar").style.width = "0%";
+    document.getElementById("recognitionStatus").textContent = "No candidate";
+
+    document.getElementById("fsSignName").textContent = "NO MATCH";
+    document.getElementById("fsMeaningText").textContent = "Perform trained gesture...";
+}
+
+/* ================= PERSISTENT REPLY HISTORY ================= */
+function renderHistory() {
+    const list = document.getElementById("historyList");
+    list.innerHTML = "";
+    if (!savedReplies.length) {
+        list.innerHTML = '<div class="empty">No recognition replies saved yet.</div>';
+        return;
+    }
+    for (const item of savedReplies.slice(0, 100)) {
+        const row = document.createElement("div");
+        row.className = "history-item";
+        const title = document.createElement("strong");
+        const c = item.candidate;
+        title.textContent = c ? `🤟 ${c.sign_name} · ${Number(c.similarity || 0)}%` : String(item.status || "Reply").replaceAll("_", " ");
+        const detail = document.createElement("small");
+        const date = new Date(item.time);
+        detail.textContent = `${c?.meaning || "No candidate returned"} · ${date.toLocaleTimeString()} · ${item.status}`;
+        row.append(title, detail);
+        list.appendChild(row);
+    }
+}
+
+/* ================= ACTIONS & EVENTS ================= */
+document.getElementById("copySentenceBtn").addEventListener("click", async () => {
+    const text = document.getElementById("sentenceOutput").textContent;
+    try {
+        await navigator.clipboard.writeText(text);
+        showMessage("Possible sentence copied.", "success");
+    } catch (_) {
+        showMessage("Clipboard access was blocked by the browser.", "error");
+    }
+});
+
+function clearSentenceAll() {
+    sentenceItems = [];
+    saveJSON(SENTENCE_KEY, sentenceItems);
+    renderSentence();
+}
+
+document.getElementById("clearSentenceBtn").addEventListener("click", clearSentenceAll);
+document.getElementById("fsClearBtn").addEventListener("click", clearSentenceAll);
+
+document.getElementById("clearHistoryBtn").addEventListener("click", () => {
+    if (!confirm("Clear all locally saved recognition replies?")) return;
+    savedReplies = [];
+    saveJSON(STORAGE_KEY, savedReplies);
+    renderHistory();
+});
+
+async function checkBackend() {
+    const dot = document.getElementById("backendDot"), label = document.getElementById("backendStatus");
+    try {
+        const response = await fetch(`${API}/health`);
+        const data = await response.json();
+        if (!response.ok || data.success === false) throw new Error("Backend unavailable");
+        dot.classList.add("online");
+        label.textContent = "Backend Online";
+    } catch (_) {
+        dot.classList.remove("online");
+        label.textContent = "Backend Disconnected";
+    }
+}
+
+document.getElementById("startBtn").addEventListener("click", startCamera);
+document.getElementById("stopBtn").addEventListener("click", stopCamera);
+document.getElementById("recognizeBtn").addEventListener("click", toggleRecognition);
+document.getElementById("fsRecognizeBtn").addEventListener("click", toggleRecognition);
+document.getElementById("fullscreenBtn").addEventListener("click", enterFullscreenMode);
+document.getElementById("exitFullscreenBtn").addEventListener("click", exitFullscreenMode);
+
+checkBackend();
+setInterval(checkBackend, 15000);
+renderHistory();
+renderSentence();
+window.addEventListener("beforeunload", stopCamera);
+</script>
+</body>
+</html>
