@@ -763,7 +763,8 @@ button {
 }
 
 .modal textarea,
-.modal input {
+.modal input,
+.modal select {
     width: 100%;
     background: var(--panel2);
     border: 1px solid var(--border);
@@ -775,7 +776,10 @@ button {
 
 .modal textarea { min-height: 84px; resize: vertical; }
 .modal textarea:focus,
-.modal input:focus { border-color: var(--gold); }
+.modal input:focus,
+.modal select:focus { border-color: var(--gold); }
+
+.modal-old strong { color: var(--accent); }
 
 .modal-actions {
     display: flex;
@@ -877,7 +881,7 @@ button {
                         </div>
                         <div class="fs-controls-bar">
                             <button type="button" class="fs-btn" id="fsRecognizeBtn">▶ Start Recognition</button>
-                            <button type="button" class="fs-btn edit" id="fsEditBtn" disabled>✏ Edit Meaning</button>
+                            <button type="button" class="fs-btn edit" id="fsCreateBtn" disabled>➕ New Sign</button>
                             <button type="button" class="fs-btn" id="fsClearBtn">Clear</button>
                             <button type="button" class="fs-btn exit" id="exitFullscreenBtn">✕ Exit Full Screen</button>
                         </div>
@@ -894,29 +898,41 @@ button {
                         <span>Start camera to recognize hand gestures & translate sign language in real time.</span>
                     </div>
 
-                    <!-- EDIT MEANING MODAL (inside stage so it also works in native fullscreen) -->
-                    <div class="modal-backdrop" id="editModal" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
+                    <!-- CREATE NEW SIGN MODAL (inside stage so it also works in native fullscreen) -->
+                    <div class="modal-backdrop" id="createModal" role="dialog" aria-modal="true" aria-labelledby="createModalTitle">
                         <div class="modal">
-                            <h3 id="editModalTitle">✏️ Edit Meaning of this Gesture</h3>
+                            <h3 id="createModalTitle">➕ Create New Sign</h3>
                             <p class="modal-sub">
-                                Gesture: <strong id="editSignName">—</strong><br>
-                                Agar yeh meaning galat train hui hai toh yahan sahi karein. Change is sign ke saare samples par apply hoga.
+                                Gesture galat sign se match hua ya meaning alag honi chahiye? Is gesture ko <strong>naye sign</strong> ki tarah save karein.
+                                Future me kisi bhi person ka same gesture aaya toh yahi meaning dikhegi.
                             </p>
 
-                            <label>Current (wrong) meaning</label>
-                            <div class="modal-old" id="editOldMeaning">—</div>
+                            <label>Currently matched (wrong) sign</label>
+                            <div class="modal-old" id="createWrongSign">—</div>
 
-                            <label for="editMeaningInput">Correct meaning *</label>
-                            <textarea id="editMeaningInput" maxlength="500" placeholder="Type the correct meaning..."></textarea>
+                            <label>Captured gesture</label>
+                            <div class="modal-old"><strong id="createFrameCount">0</strong> landmark frames from the last recognition will be saved</div>
 
-                            <label for="editSpecialistId">Specialist ID *</label>
-                            <input type="text" id="editSpecialistId" maxlength="100" placeholder="e.g. SPEC-ISL-101" autocomplete="off">
+                            <label for="createSignName">New sign name *</label>
+                            <input type="text" id="createSignName" maxlength="100" placeholder="Example: WATER" autocomplete="off">
 
-                            <div id="editMessage" class="message"></div>
+                            <label for="createSignMeaning">Meaning / spoken output *</label>
+                            <textarea id="createSignMeaning" maxlength="500" placeholder="Example: Mujhe paani chahiye."></textarea>
+
+                            <label for="createSignLanguage">Sign language</label>
+                            <select id="createSignLanguage">
+                                <option value="ISL">Indian Sign Language (ISL)</option>
+                                <option value="ASL">American Sign Language (ASL)</option>
+                            </select>
+
+                            <label for="createSpecialistId">Specialist ID *</label>
+                            <input type="text" id="createSpecialistId" maxlength="100" placeholder="e.g. SPEC-ISL-101" autocomplete="off">
+
+                            <div id="createMessage" class="message"></div>
 
                             <div class="modal-actions">
-                                <button type="button" class="btn secondary" id="editCancelBtn">Cancel</button>
-                                <button type="button" class="btn primary" id="editSaveBtn">💾 Save Meaning</button>
+                                <button type="button" class="btn secondary" id="createCancelBtn">Cancel</button>
+                                <button type="button" class="btn primary" id="createSaveBtn">💾 Save New Sign</button>
                             </div>
                         </div>
                     </div>
@@ -998,10 +1014,10 @@ button {
                 </div>
 
                 <div class="controls">
-                    <button class="btn gold-btn" id="editMeaningBtn" disabled>✏️ Edit Meaning of this Gesture</button>
+                    <button class="btn gold-btn" id="createSignBtn" disabled>➕ Create New Sign (Wrong Match?)</button>
                 </div>
                 <p class="info">
-                    Galat meaning aa rahi hai? Recognition ke baad is button se is gesture ki meaning sahi karein.
+                    Har match par ek meaning dikhti hai. Agar sign galat hai ya meaning kuch aur honi chahiye, toh is button se is gesture ko naya sign bana dein. Woh library aur aapki training statistics me save hoga, aur future me same gesture par yahi meaning dikhegi.
                 </p>
             </div>
 
@@ -1129,8 +1145,10 @@ const cameraStage = document.getElementById("cameraStage");
 let holistic = null, stream = null, cameraActive = false, recognitionActive = false, processing = false, recognitionBusy = false;
 let frameBuffer = [], lastCapture = 0, lastRecognition = 0, requestCount = 0, matchCount = 0, lastMatchKey = "", lastAcceptedAt = 0;
 let savedReplies = loadJSON(STORAGE_KEY, []), sentenceItems = loadJSON(SENTENCE_KEY, []);
-let currentCandidate = null;   // last candidate shown (used by Edit Meaning)
-let editTarget = null;         // sign being edited
+let currentCandidate = null;   // last candidate shown
+let lastRecognizedFrames = []; // frames that produced the last result (used by Create New Sign)
+let createContext = null;      // data captured when the Create New Sign popup opens
+let createBtnReady = false;
 let currentSentenceText = "";
 
 /* ================= HELPERS ================= */
@@ -1306,12 +1324,13 @@ function addToSentence(sign) {
     );
     if (duplicate) return false;
 
-    sentenceItems.push({ key, signId: sign.sign_id || "", name, meaning, time: Date.now() });
+    const newItem = { key, signId: sign.sign_id || "", name, meaning, time: Date.now() };
+    sentenceItems.push(newItem);
     if (sentenceItems.length > MAX_SENTENCE_ITEMS) {
         sentenceItems = sentenceItems.slice(-MAX_SENTENCE_ITEMS);
     }
     renderSentence();
-    return true;
+    return newItem;
 }
 
 /* ================= FULLSCREEN MODE ================= */
@@ -1431,6 +1450,7 @@ function onResults(results) {
             if (frameBuffer.length > max) frameBuffer.shift();
             lastCapture = now;
             document.getElementById("frameCount").textContent = frameBuffer.length;
+            refreshCreateBtn();
         }
     }
 }
@@ -1519,7 +1539,9 @@ function stopCamera() {
     document.getElementById("recognizeBtn").disabled = true;
     syncRecognitionButtons(false);
     document.getElementById("recognitionStatus").textContent = "Idle";
-    closeEditModal();
+    lastRecognizedFrames = [];
+    closeCreateModal();
+    refreshCreateBtn();
     exitFullscreenMode();
 }
 
@@ -1591,13 +1613,14 @@ async function recognizeCurrentGesture() {
     lastRecognition = Date.now();
     requestCount++;
     document.getElementById("requestCount").textContent = requestCount;
+    const sentFrames = frameBuffer.slice();
 
     try {
         const { response, data: result } = await fetchJSON(`${API}/recognize`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-                frames: frameBuffer.slice(),
+                frames: sentFrames,
                 threshold: Number(document.getElementById("threshold").value),
                 language: document.getElementById("language").value
             })
@@ -1605,7 +1628,9 @@ async function recognizeCurrentGesture() {
 
         if (!response.ok || result.success === false) throw new Error(result.error || "Recognition request failed.");
         showMessage("", "");
+        lastRecognizedFrames = sentFrames;
         handleRecognitionReply(result);
+        refreshCreateBtn();
     } catch (error) {
         console.error(error);
         showMessage(error.message, "error");
@@ -1642,6 +1667,8 @@ function normalizeCandidate(result) {
 
 function handleRecognitionReply(result) {
     const candidate = normalizeCandidate(result);
+    // Every match must show a meaning: fall back to the sign name if no meaning is stored.
+    if (candidate && !candidate.meaning) candidate.meaning = candidate.sign_name;
     const status = String(result.status || "").toLowerCase();
     const isConfirmed = !!(result.recognized === true || status === "recognized" || result.matched === true);
     const hasCandidate = !!candidate && !!candidate.sign_name;
@@ -1669,21 +1696,17 @@ function handleRecognitionReply(result) {
             }
             lastMatchKey = key;
             lastAcceptedAt = now;
-            addToSentence(candidate);   // internally ignores duplicates
+            const added = addToSentence(candidate);   // internally ignores duplicates
+            if (added && currentCandidate) currentCandidate.sentenceItemTime = added.time;
         }
     } else {
         displayNoCandidate(result);
     }
 }
 
-function setEditEnabled(enabled) {
-    document.getElementById("editMeaningBtn").disabled = !enabled;
-    document.getElementById("fsEditBtn").disabled = !enabled;
-}
-
 function displayCandidate(sign, confirmed) {
-    currentCandidate = sign;
-    setEditEnabled(!!sign.sign_id);
+    currentCandidate = { ...sign };
+    refreshCreateBtn();
 
     const score = Math.max(0, Math.min(100, Number(sign.similarity) || 0));
     const meaningText = sign.meaning || sign.sign_name;
@@ -1704,7 +1727,7 @@ function displayCandidate(sign, confirmed) {
 
 function displayNoCandidate(result) {
     currentCandidate = null;
-    setEditEnabled(false);
+    refreshCreateBtn();
 
     document.getElementById("resultLabel").textContent = "Recognition reply";
     document.getElementById("resultName").textContent = "No candidate available";
@@ -1718,107 +1741,148 @@ function displayNoCandidate(result) {
     document.getElementById("fsMeaningText").textContent = "Perform trained gesture...";
 }
 
-/* ================= EDIT MEANING ================= */
-function setEditMessage(text, type) {
-    const box = document.getElementById("editMessage");
+/* ================= CREATE NEW SIGN (fix a wrong match) ================= */
+function captureSource() {
+    return lastRecognizedFrames.length >= 5 ? lastRecognizedFrames : frameBuffer;
+}
+
+function refreshCreateBtn() {
+    const ready = cameraActive && captureSource().length >= 5;
+    if (ready === createBtnReady) return;
+    createBtnReady = ready;
+    document.getElementById("createSignBtn").disabled = !ready;
+    document.getElementById("fsCreateBtn").disabled = !ready;
+}
+
+function setCreateMessage(text, type) {
+    const box = document.getElementById("createMessage");
     box.textContent = text || "";
     box.className = text ? `message ${type}` : "message";
 }
 
-function openEditModal() {
-    if (!currentCandidate || !currentCandidate.sign_id) {
-        showMessage("No recognized gesture to edit yet. Run recognition first.", "error");
-        return;
-    }
-    editTarget = { ...currentCandidate };
-
-    document.getElementById("editSignName").textContent = editTarget.sign_name;
-    document.getElementById("editOldMeaning").textContent = editTarget.meaning || "(no meaning saved)";
-    document.getElementById("editMeaningInput").value = editTarget.meaning || "";
-    document.getElementById("editSpecialistId").value = localStorage.getItem(SPECIALIST_KEY) || "";
-    setEditMessage("", "");
-    document.getElementById("editSaveBtn").disabled = false;
-    document.getElementById("editSaveBtn").textContent = "💾 Save Meaning";
-    document.getElementById("editModal").classList.add("open");
-
-    setTimeout(() => {
-        const input = document.getElementById("editMeaningInput");
-        input.focus();
-        input.select();
-    }, 50);
-}
-
-function closeEditModal() {
-    document.getElementById("editModal").classList.remove("open");
-    editTarget = null;
-}
-
-async function submitMeaningEdit() {
-    if (!editTarget) return;
-
-    const meaning = cleanText(document.getElementById("editMeaningInput").value);
-    const specialistId = cleanText(document.getElementById("editSpecialistId").value);
-
-    if (!meaning) { setEditMessage("Please enter the correct meaning.", "error"); return; }
-    if (!specialistId) { setEditMessage("Specialist ID is required to edit a meaning.", "error"); return; }
-    if (normalizeText(meaning) === normalizeText(editTarget.meaning) && meaning === editTarget.meaning) {
-        setEditMessage("Meaning is unchanged.", "error");
+function openCreateModal() {
+    const frames = captureSource();
+    if (!cameraActive || frames.length < 5) {
+        showMessage("Pehle camera ke saamne gesture karein aur result aane dein, phir Create New Sign dabayein.", "error");
         return;
     }
 
-    const saveBtn = document.getElementById("editSaveBtn");
+    const wrong = currentCandidate ? { ...currentCandidate } : null;
+    createContext = { frames: frames.slice(), wrong };
+
+    document.getElementById("createWrongSign").textContent = wrong
+        ? `${wrong.sign_name} — ${wrong.meaning || wrong.sign_name}`
+        : "No trained sign matched this gesture";
+    document.getElementById("createFrameCount").textContent = String(createContext.frames.length);
+    document.getElementById("createSignName").value = "";
+    document.getElementById("createSignMeaning").value = "";
+    document.getElementById("createSignLanguage").value = document.getElementById("language").value;
+    document.getElementById("createSpecialistId").value = localStorage.getItem(SPECIALIST_KEY) || "";
+    setCreateMessage("", "");
+
+    const saveBtn = document.getElementById("createSaveBtn");
+    saveBtn.disabled = false;
+    saveBtn.textContent = "💾 Save New Sign";
+    document.getElementById("createModal").classList.add("open");
+    setTimeout(() => document.getElementById("createSignName").focus(), 50);
+}
+
+function closeCreateModal() {
+    document.getElementById("createModal").classList.remove("open");
+    createContext = null;
+}
+
+async function submitCreateSign() {
+    if (!createContext) return;
+
+    const signName = cleanText(document.getElementById("createSignName").value);
+    const meaning = cleanText(document.getElementById("createSignMeaning").value);
+    const language = document.getElementById("createSignLanguage").value;
+    const specialistId = cleanText(document.getElementById("createSpecialistId").value);
+    const wrong = createContext.wrong;
+
+    if (!signName) { setCreateMessage("Please enter a name for the new sign.", "error"); return; }
+    if (!meaning) { setCreateMessage("Please enter the meaning for the new sign.", "error"); return; }
+    if (!specialistId) { setCreateMessage("Specialist ID is required to create a sign.", "error"); return; }
+    if (createContext.frames.length < 5) { setCreateMessage("Not enough gesture frames. Close this and perform the gesture again.", "error"); return; }
+    if (wrong && normalizeText(wrong.sign_name) === normalizeText(signName)) {
+        setCreateMessage("This name belongs to the wrong match. Please choose a different name for the new sign.", "error");
+        return;
+    }
+
+    const saveBtn = document.getElementById("createSaveBtn");
     saveBtn.disabled = true;
     saveBtn.textContent = "Saving...";
-    setEditMessage("", "");
+    setCreateMessage("", "");
 
     try {
-        const { response, data } = await fetchJSON(
-            `${API}/sign/${encodeURIComponent(editTarget.sign_id)}/meaning`,
-            {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ meaning, specialist_id: specialistId })
-            },
-            15000
-        );
+        const { response, data } = await fetchJSON(`${API}/train`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                sign_name: signName,
+                meaning,
+                language,
+                specialist_id: specialistId,
+                frames: createContext.frames,
+                create_only: true,
+                source: "live_correction",
+                corrected_from_sign_id: wrong?.sign_id || "",
+                corrected_from_sign_name: wrong?.sign_name || ""
+            })
+        }, 30000);
 
         if (!response.ok || data.success === false) {
-            throw new Error(data.error || "Unable to update meaning.");
+            throw new Error(data.error || "Unable to save the new sign.");
         }
 
         localStorage.setItem(SPECIALIST_KEY, specialistId);
-        const savedMeaning = cleanText(data.meaning || meaning);
-        applyMeaningUpdate(editTarget.sign_id, savedMeaning);
-        showMessage(`Meaning of "${editTarget.sign_name}" updated successfully.`, "success");
-        closeEditModal();
+        const context = createContext;
+        closeCreateModal();
+        applyNewSign(context, data, meaning);
     } catch (error) {
         console.error(error);
-        setEditMessage(error.message, "error");
+        setCreateMessage(error.message, "error");
         saveBtn.disabled = false;
-        saveBtn.textContent = "💾 Save Meaning";
+        saveBtn.textContent = "💾 Save New Sign";
     }
 }
 
-function applyMeaningUpdate(signId, newMeaning) {
-    // 1) History
-    savedReplies.forEach(entry => {
-        if (entry.candidate && entry.candidate.sign_id === signId) entry.candidate.meaning = newMeaning;
-    });
+function applyNewSign(context, data, fallbackMeaning) {
+    const wrong = context.wrong;
+
+    // Remove the wrong meaning that this recognition added to the sentence.
+    if (wrong && wrong.sentenceItemTime) {
+        sentenceItems = sentenceItems.filter(item => item.time !== wrong.sentenceItemTime);
+    }
+
+    const newSign = {
+        sign_id: data.sign_id,
+        sign_name: cleanText(data.sign_name),
+        meaning: cleanText(data.meaning || fallbackMeaning),
+        similarity: 100
+    };
+
+    savedReplies.unshift({ time: new Date().toISOString(), status: "new_sign_created", candidate: newSign });
+    if (savedReplies.length > 300) savedReplies = savedReplies.slice(0, 300);
     saveJSON(STORAGE_KEY, savedReplies);
     renderHistory();
 
-    // 2) Sentence (rebuild so the corrected meaning replaces the wrong one)
-    sentenceItems.forEach(item => {
-        if (item.signId === signId || item.key === String(signId).toLowerCase()) item.meaning = newMeaning;
-    });
+    displayCandidate(newSign, true);
+    document.getElementById("resultLabel").textContent = "New sign created & saved";
+    document.getElementById("resultState").textContent = "Saved to the library and your training statistics. This gesture will now show this meaning for everyone.";
+    document.getElementById("recognitionStatus").textContent = "New sign saved ✓";
+
+    const added = addToSentence(newSign);
+    if (added && currentCandidate) currentCandidate.sentenceItemTime = added.time;
     renderSentence();
 
-    // 3) Result card + fullscreen HUD
-    if (currentCandidate && currentCandidate.sign_id === signId) {
-        currentCandidate.meaning = newMeaning;
-        document.getElementById("resultMeaning").textContent = newMeaning;
-        document.getElementById("fsMeaningText").textContent = newMeaning;
-    }
+    lastMatchKey = String(newSign.sign_id).toLowerCase();
+    lastAcceptedAt = Date.now();
+    lastRecognizedFrames = [];
+    refreshCreateBtn();
+
+    showMessage(`New sign "${newSign.sign_name}" saved. Future matches of this gesture will show "${newSign.meaning}".`, "success");
 }
 
 /* ================= HISTORY ================= */
@@ -1894,18 +1958,18 @@ document.getElementById("fsRecognizeBtn").addEventListener("click", toggleRecogn
 document.getElementById("fullscreenBtn").addEventListener("click", enterFullscreenMode);
 document.getElementById("exitFullscreenBtn").addEventListener("click", exitFullscreenMode);
 
-document.getElementById("editMeaningBtn").addEventListener("click", openEditModal);
-document.getElementById("fsEditBtn").addEventListener("click", openEditModal);
-document.getElementById("editCancelBtn").addEventListener("click", closeEditModal);
-document.getElementById("editSaveBtn").addEventListener("click", submitMeaningEdit);
-document.getElementById("editModal").addEventListener("click", (event) => {
-    if (event.target.id === "editModal") closeEditModal();
+document.getElementById("createSignBtn").addEventListener("click", openCreateModal);
+document.getElementById("fsCreateBtn").addEventListener("click", openCreateModal);
+document.getElementById("createCancelBtn").addEventListener("click", closeCreateModal);
+document.getElementById("createSaveBtn").addEventListener("click", submitCreateSign);
+document.getElementById("createModal").addEventListener("click", (event) => {
+    if (event.target.id === "createModal") closeCreateModal();
 });
 document.addEventListener("keydown", (event) => {
-    const modalOpen = document.getElementById("editModal").classList.contains("open");
+    const modalOpen = document.getElementById("createModal").classList.contains("open");
     if (!modalOpen) return;
-    if (event.key === "Escape") closeEditModal();
-    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) submitMeaningEdit();
+    if (event.key === "Escape") closeCreateModal();
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) submitCreateSign();
 });
 
 checkBackend();
