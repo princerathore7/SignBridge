@@ -1,0 +1,29 @@
+FROM python:3.11-slim-bookworm
+
+WORKDIR /app
+
+# Install Java 17
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+    openjdk-17-jre-headless \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy requirements
+COPY requirements.txt .
+
+# Install Python packages
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Pre-download LanguageTool engine
+RUN python -c "import language_tool_python; t=language_tool_python.LanguageTool('en-US'); t.close()"
+
+# Copy application
+COPY . .
+
+# Java memory limit
+ENV JAVA_TOOL_OPTIONS="-Xms128m -Xmx512m"
+
+EXPOSE 10000
+
+CMD ["sh", "-c", "gunicorn --workers 1 --threads 4 --timeout 120 --bind 0.0.0.0:${PORT:-10000} app:app"]

@@ -1102,6 +1102,12 @@ const cameraStage = document.getElementById("cameraStage");
 let holistic = null, stream = null, cameraActive = false, recognitionActive = false, processing = false, recognitionBusy = false;
 let frameBuffer = [], lastCapture = 0, lastRecognition = 0, requestCount = 0, matchCount = 0, lastMatchKey = "", lastAcceptedAt = 0;
 let savedReplies = loadJSON(STORAGE_KEY, []), sentenceItems = loadJSON(SENTENCE_KEY, []);
+let sentenceTimer = null;
+let sentenceRevision = 0;
+let sentenceFinalized = false;
+let sentenceProcessing = false;
+
+const SENTENCE_IDLE_TIME = 5000;
 
 /* ================= HELPERS ================= */
 function loadJSON(key, fallback) {
@@ -1141,27 +1147,71 @@ function cleanText(value) {
     return String(value ?? "").replace(/\s+/g, " ").trim();
 }
 
-function renderSentence() {
-    const parts = sentenceItems.map(x => cleanText(x.meaning || x.name)).filter(Boolean);
+function renderSentence(){
+
+    const parts = sentenceItems
+        .map(x => cleanText(x.meaning || x.name))
+        .filter(Boolean);
+
     let text = parts.join(" ");
-    text = text.replace(/\s+([,.!?])/g, "$1").replace(/\s+/g, " ").trim();
-    if (text && !/[.!?]$/.test(text)) text += ".";
-    const finalDisplay = text || "Your detected sign meanings will build up here.";
-    document.getElementById("sentenceOutput").textContent = finalDisplay;
-    document.getElementById("fsSentenceText").textContent = finalDisplay;
+
+    text = text
+        .replace(/\s+([,.!?])/g, "$1")
+        .replace(/\s+/g, " ")
+        .trim();
+
+    if(text && !/[.!?]$/.test(text)){
+        text += ".";
+    }
+
+    document.getElementById("sentenceOutput").textContent =
+        text || "Your detected sign meanings will build up here.";
+
     saveJSON(SENTENCE_KEY, sentenceItems);
 }
 
-function addToSentence(sign) {
-    const name = cleanText(sign.sign_name || sign.name || sign.label);
-    const meaning = cleanText(sign.meaning || sign.translation || sign.text || name);
-    const key = String(sign.sign_id || name || meaning).toLowerCase();
-    const now = Date.now();
+
+function addToSentence(sign){
+
+    const name = cleanText(
+        sign.sign_name || sign.name || sign.label
+    );
+
+    const meaning = cleanText(
+        sign.meaning || sign.translation || sign.text || name
+    );
+
+    const key = String(
+        sign.sign_id || name || meaning
+    ).toLowerCase();
+
     const previous = sentenceItems[sentenceItems.length - 1];
-    if (previous && previous.key === key && now - previous.time < 7000) return;
-    sentenceItems.push({ key, name, meaning, time: now });
-    if (sentenceItems.length > 40) sentenceItems = sentenceItems.slice(-40);
+
+    // Prevent duplicate consecutive signs.
+    if(previous && previous.key === key){
+        return;
+    }
+
+    sentenceItems.push({
+
+        key,
+        name,
+        meaning,
+        time: Date.now()
+
+    });
+
+    if(sentenceItems.length > 40){
+        sentenceItems = sentenceItems.slice(-40);
+    }
+
+    sentenceFinalized = false;
+
+    sentenceRevision++;
+
     renderSentence();
+
+    resetSentenceTimer();
 }
 
 /* ================= FULLSCREEN MODE (MOBILE + DESKTOP) ================= */
@@ -1182,6 +1232,118 @@ async function enterFullscreenMode() {
         try {
             cameraStage.webkitRequestFullscreen();
         } catch (_) {}
+    }
+}
+/* ==========================================
+   AUTOMATIC SENTENCE COMPLETION
+========================================== */
+
+function resetSentenceTimer(){
+
+    clearTimeout(sentenceTimer);
+
+    sentenceTimer = setTimeout(() => {
+
+        completeSentence();
+
+    }, SENTENCE_IDLE_TIME);
+}
+
+
+async function completeSentence(){
+
+    if(sentenceProcessing || !sentenceItems.length){
+        return;
+    }
+
+    const currentRevision = sentenceRevision;
+
+    const detectedText = sentenceItems
+        .map(item => cleanText(item.meaning || item.name))
+        .filter(Boolean)
+        .join(" ")
+        .trim();
+
+    if(!detectedText){
+        return;
+    }
+
+    sentenceProcessing = true;
+
+    const output = document.getElementById("sentenceOutput");
+
+    output.textContent = "Checking grammar and completing sentence...";
+
+    try{
+
+        const response = await fetch(
+            `${API}/complete-sentence`,
+            {
+                method: "POST",
+
+                headers: {
+                    "Content-Type": "application/json"
+                },
+
+                body: JSON.stringify({
+
+                    text: detectedText,
+
+                    language: "en-US"
+
+                })
+            }
+        );
+
+        const data = await response.json();
+
+        if(!response.ok || !data.success){
+            throw new Error(
+                data.error || "Grammar correction failed."
+            );
+        }
+
+        // If new signs arrived during the request,
+        // do not overwrite the latest sentence.
+        if(currentRevision !== sentenceRevision){
+            return;
+        }
+
+        output.textContent = data.corrected_sentence;
+
+        sentenceFinalized = true;
+
+        console.log(
+            "Grammar correction:",
+            data
+        );
+
+    }catch(error){
+
+        console.error(
+            "Sentence completion error:",
+            error
+        );
+
+        if(currentRevision === sentenceRevision){
+
+            output.textContent = detectedText;
+
+            showMessage(
+                "Grammar service unavailable. Showing detected words.",
+                "error"
+            );
+        }
+
+    }finally{
+
+        sentenceProcessing = false;
+
+        // A new sentence may have arrived while the
+        // previous request was being processed.
+        if(currentRevision !== sentenceRevision){
+            resetSentenceTimer();
+        }
     }
 }
 
@@ -1611,7 +1773,23 @@ function clearSentenceAll() {
     renderSentence();
 }
 
-document.getElementById("clearSentenceBtn").addEventListener("click", clearSentenceAll);
+document.getElementById("clearSentenceBtn").addEventListener("click",()=>{
+
+    clearTimeout(sentenceTimer);
+
+    sentenceItems = [];
+
+    sentenceRevision++;
+
+    sentenceFinalized = false;
+
+    sentenceProcessing = false;
+
+    saveJSON(SENTENCE_KEY, sentenceItems);
+
+    renderSentence();
+
+});
 document.getElementById("fsClearBtn").addEventListener("click", clearSentenceAll);
 
 document.getElementById("clearHistoryBtn").addEventListener("click", () => {

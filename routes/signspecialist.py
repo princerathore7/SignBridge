@@ -5,7 +5,11 @@ from datetime import datetime, timezone
 import math
 import os
 import time
-
+import json
+import urllib.parse
+import urllib.request
+import urllib.error
+import re
 
 # ============================================================
 # BLUEPRINT
@@ -16,7 +20,18 @@ signspecialist_bp = Blueprint(
     __name__,
     url_prefix="/api/signspecialist"
 )
+# ============================================================
+# GRAMMAR CORRECTION CONFIGURATION
+# ============================================================
 
+GRAMMAR_API_URL = os.getenv(
+    "GRAMMAR_API_URL",
+    "https://signbridge-o1cy.onrender.com/v2/check"
+)
+
+GRAMMAR_TIMEOUT = 12
+MAX_SENTENCE_LENGTH = 2000
+MAX_SENTENCE_WORDS = 80
 
 # ============================================================
 # MONGODB CONFIGURATION
@@ -685,7 +700,241 @@ def recognize_sign():
             "success": False,
             "error": "Recognition failed."
         }), 500
+# ============================================================
+# AI SENTENCE COMPLETION / GRAMMAR CORRECTION
+# ============================================================
 
+@signspecialist_bp.route(
+    "/complete-sentence",
+    methods=["POST"]
+)
+def complete_sentence():
+
+    try:
+
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
+            return jsonify({
+                "success": False,
+                "error": "Invalid JSON request."
+            }), 400
+
+        # ----------------------------------------------------
+        # GET INPUT
+        # ----------------------------------------------------
+
+        text = data.get("text", "")
+
+        if not isinstance(text, str):
+            return jsonify({
+                "success": False,
+                "error": "Sentence must be text."
+            }), 400
+
+        text = re.sub(r"\s+", " ", text).strip()
+
+        if not text:
+            return jsonify({
+                "success": False,
+                "error": "No detected words provided."
+            }), 400
+
+        if len(text) > MAX_SENTENCE_LENGTH:
+            return jsonify({
+                "success": False,
+                "error": "Sentence is too long."
+            }), 400
+
+        if len(text.split()) > MAX_SENTENCE_WORDS:
+            return jsonify({
+                "success": False,
+                "error": "Too many words in one sentence."
+            }), 400
+
+        # ----------------------------------------------------
+        # LANGUAGE
+        # ----------------------------------------------------
+
+        language = data.get("language", "en-US")
+
+        if language not in ("en-US", "en-GB"):
+            language = "en-US"
+
+        # ----------------------------------------------------
+        # REMOVE CONSECUTIVE DUPLICATE WORDS
+        # ----------------------------------------------------
+
+        words = text.split()
+
+        cleaned_words = []
+
+        for word in words:
+
+            if cleaned_words:
+
+                previous = re.sub(
+                    r"[^\w']",
+                    "",
+                    cleaned_words[-1]
+                ).lower()
+
+                current = re.sub(
+                    r"[^\w']",
+                    "",
+                    word
+                ).lower()
+
+                if previous and current and previous == current:
+                    continue
+
+            cleaned_words.append(word)
+
+        original_text = " ".join(cleaned_words)
+
+        # ----------------------------------------------------
+        # CALL LANGUAGETOOL
+        # ----------------------------------------------------
+
+        payload = urllib.parse.urlencode({
+            "text": original_text,
+            "language": language
+        }).encode("utf-8")
+
+        req = urllib.request.Request(
+            GRAMMAR_API_URL,
+            data=payload,
+            headers={
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Accept": "application/json"
+            },
+            method="POST"
+        )
+
+        with urllib.request.urlopen(
+            req,
+            timeout=GRAMMAR_TIMEOUT
+        ) as response:
+
+            result = json.loads(
+                response.read().decode("utf-8")
+            )
+
+        # ----------------------------------------------------
+        # APPLY SAFE SUGGESTIONS
+        # ----------------------------------------------------
+
+        corrected = original_text
+
+        matches = result.get("matches", [])
+
+        # Reverse order preserves original character offsets.
+        matches = sorted(
+            matches,
+            key=lambda item: item.get("offset", 0),
+            reverse=True
+        )
+
+        last_start = len(corrected) + 1
+
+        for match in matches:
+
+            offset = match.get("offset", 0)
+            length = match.get("length", 0)
+
+            replacements = match.get("replacements", [])
+
+            if not replacements:
+                continue
+
+            replacement = replacements[0].get("value")
+
+            if not isinstance(replacement, str):
+                continue
+
+            if offset < 0 or length < 0:
+                continue
+
+            end = offset + length
+
+            if end > len(corrected):
+                continue
+
+            # Avoid overlapping corrections.
+            if end > last_start:
+                continue
+
+            corrected = (
+                corrected[:offset]
+                + replacement
+                + corrected[end:]
+            )
+
+            last_start = offset
+
+        corrected = re.sub(
+            r"\s+([,.!?])",
+            r"\1",
+            corrected
+        )
+
+        corrected = re.sub(
+            r"\s+",
+            " ",
+            corrected
+        ).strip()
+
+        # Capitalize first character.
+        if corrected:
+            corrected = corrected[0].upper() + corrected[1:]
+
+        # Add sentence-ending punctuation.
+        if corrected and corrected[-1] not in ".!?":
+            corrected += "."
+
+        # ----------------------------------------------------
+        # RESPONSE
+        # ----------------------------------------------------
+
+        return jsonify({
+
+            "success": True,
+
+            "original_sentence": text,
+
+            "cleaned_sentence": original_text,
+
+            "corrected_sentence": corrected,
+
+            "corrections_found": len(matches),
+
+            "grammar_engine": "LanguageTool",
+
+            "language": language
+
+        }), 200
+
+    except urllib.error.URLError:
+
+        current_app.logger.exception(
+            "Grammar server connection failed"
+        )
+
+        return jsonify({
+            "success": False,
+            "error": "Grammar correction service is unavailable."
+        }), 503
+
+    except Exception:
+
+        current_app.logger.exception(
+            "Sentence correction failed"
+        )
+
+        return jsonify({
+            "success": False,
+            "error": "Unable to correct sentence."
+        }), 500
 
 # ============================================================
 # TRAINING HISTORY

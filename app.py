@@ -383,11 +383,12 @@ import base64
 import os
 import re
 import io
-
+import language_tool_python
+import threading
 from PIL import Image, UnidentifiedImageError
 from pymongo import MongoClient
 
-from routes.signspecialist import signspecialist_bp
+from routes.signspecialist1 import signspecialist_bp
 
 
 # =========================================================
@@ -397,7 +398,33 @@ from routes.signspecialist import signspecialist_bp
 app = Flask(__name__)
 
 app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024
+# =========================================================
+# GRAMMAR ENGINE
+# =========================================================
 
+grammar_tool = None
+grammar_lock = threading.Lock()
+
+
+def get_grammar_tool():
+
+    global grammar_tool
+
+    if grammar_tool is None:
+
+        with grammar_lock:
+
+            if grammar_tool is None:
+
+                app.logger.info("Starting LanguageTool engine...")
+
+                grammar_tool = language_tool_python.LanguageTool(
+                    "en-US"
+                )
+
+                app.logger.info("LanguageTool engine started.")
+
+    return grammar_tool
 
 # =========================================================
 # MONGODB PRODUCTION CONFIGURATION
@@ -490,7 +517,77 @@ SIGN_LANGUAGE = os.getenv(
 
 app.register_blueprint(signspecialist_bp)
 
+# =========================================================
+# AUTOMATIC SENTENCE GRAMMAR CORRECTION
+# =========================================================
 
+@app.route(
+    "/api/signspecialist/complete-sentence",
+    methods=["POST"]
+)
+def complete_sentence():
+
+    try:
+
+        data = request.get_json(silent=True) or {}
+
+        text = str(data.get("text", "")).strip()
+
+        if not text:
+            return jsonify({
+                "success": False,
+                "error": "No sentence provided."
+            }), 400
+
+        if len(text) > 2000:
+            return jsonify({
+                "success": False,
+                "error": "Sentence is too long."
+            }), 400
+
+        # Remove consecutive repeated words.
+        words = text.split()
+
+        cleaned_words = []
+
+        for word in words:
+
+            if (
+                not cleaned_words
+                or word.lower().strip(".,!?") !=
+                cleaned_words[-1].lower().strip(".,!?")
+            ):
+                cleaned_words.append(word)
+
+        cleaned_text = " ".join(cleaned_words)
+
+        # Grammar correction.
+        tool = get_grammar_tool()
+
+        with grammar_lock:
+
+            corrected = tool.correct(cleaned_text)
+
+        corrected = corrected.strip()
+
+        if corrected and corrected[-1] not in ".!?":
+            corrected += "."
+
+        return jsonify({
+            "success": True,
+            "original_sentence": cleaned_text,
+            "corrected_sentence": corrected,
+            "engine": "LanguageTool"
+        }), 200
+
+    except Exception as error:
+
+        app.logger.exception("Grammar correction failed")
+
+        return jsonify({
+            "success": False,
+            "error": "Grammar correction service unavailable."
+        }), 500
 # =========================================================
 # ROOT ROUTE
 # =========================================================
