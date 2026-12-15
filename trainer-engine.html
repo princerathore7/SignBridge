@@ -1,0 +1,1590 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Trainer Engine | SignBridge AI</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/holistic/holistic.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+<style>
+:root {
+    --bg: #000000;
+    --panel: #0a0a0a;
+    --panel2: #121212;
+    --border: #222222;
+    --border-active: #383838;
+    --text: #ffffff;
+    --muted: #8e8e93;
+    --accent: #00e5a0;
+    --accent-dim: rgba(0, 229, 160, 0.14);
+    --gold: #f5b041;
+    --gold-dim: rgba(245, 176, 65, 0.14);
+    --red: #ff453a;
+    --red-dim: rgba(255, 69, 58, 0.15);
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Inter', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+}
+
+button, select, textarea, input { font: inherit; }
+button { border: 0; cursor: pointer; }
+.hidden { display: none !important; }
+
+/* ================= SPLASH ================= */
+#splashScreen {
+    position: fixed; inset: 0; background: #000; z-index: 9999;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 24px; transition: opacity 0.5s ease, visibility 0.5s ease;
+}
+#splashScreen.fade-out { opacity: 0; visibility: hidden; pointer-events: none; }
+.splash-logo-wrap {
+    width: 96px; height: 96px; border-radius: 26px;
+    background: linear-gradient(145deg, #141414, #050505); border: 1px solid #2b2b2b;
+    display: flex; align-items: center; justify-content: center; margin-bottom: 20px;
+    box-shadow: 0 0 42px rgba(0, 229, 160, 0.2); animation: pulseLogo 1.6s infinite alternate;
+}
+@keyframes pulseLogo {
+    from { transform: scale(0.96); box-shadow: 0 0 22px rgba(0, 229, 160, 0.12); }
+    to { transform: scale(1.04); box-shadow: 0 0 48px rgba(0, 229, 160, 0.3); }
+}
+.splash-title { font-size: 30px; font-weight: 800; letter-spacing: -0.5px; margin-bottom: 6px; }
+.splash-title span { color: var(--accent); }
+.splash-sub { color: var(--muted); font-size: 13px; margin-bottom: 24px; }
+.splash-bar { width: 220px; height: 4px; background: #1a1a1a; border-radius: 99px; overflow: hidden; }
+.splash-progress { height: 100%; width: 0%; background: var(--accent); animation: loadBar 3s linear forwards; }
+@keyframes loadBar { 0% { width: 0%; } 100% { width: 100%; } }
+
+/* ================= LAYOUT ================= */
+.app { max-width: 1500px; margin: auto; padding: 26px; }
+
+.header { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
+.brand-wrap { display: flex; align-items: center; gap: 12px; }
+.brand-icon {
+    width: 42px; height: 42px; border-radius: 12px; background: var(--panel2);
+    border: 1px solid var(--border-active); display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.logo { font-size: 23px; font-weight: 800; letter-spacing: -0.4px; }
+.logo span { color: var(--accent); }
+.header p { color: var(--muted); font-size: 12px; margin-top: 3px; }
+.header-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.status {
+    padding: 10px 15px; border: 1px solid var(--border); background: var(--panel);
+    border-radius: 30px; font-size: 12px; font-weight: 500; display: flex; align-items: center; gap: 8px;
+}
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--red); }
+.dot.online { background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+a.btn { text-decoration: none; }
+
+.specialist-banner {
+    background: linear-gradient(135deg, #111 0%, #080808 100%);
+    border: 1px solid var(--gold); border-radius: 14px; padding: 16px 18px; margin-bottom: 22px;
+    display: grid; grid-template-columns: 1.2fr 1fr; gap: 18px; align-items: center;
+}
+.specialist-banner h3 { font-size: 15px; color: var(--gold); margin-bottom: 6px; }
+.specialist-banner p { font-size: 12.5px; color: #ccc; line-height: 1.55; }
+.id-row { display: flex; gap: 8px; }
+.id-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.id-head label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .8px; color: var(--gold); }
+.id-badge { font-size: 10px; padding: 2px 8px; border-radius: 20px; background: var(--red-dim); color: var(--red); font-weight: 600; }
+.id-badge.verified { background: var(--accent-dim); color: var(--accent); }
+
+.layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(320px, 0.85fr); gap: 22px; }
+
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 20px; margin-bottom: 20px; }
+.card-title { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 16px; }
+.card-title h2 { font-size: 16px; font-weight: 700; }
+.card-title small { color: var(--muted); font-size: 11px; }
+
+/* ================= CAMERA STAGE ================= */
+.camera-stage {
+    position: relative; width: 100%; aspect-ratio: 16 / 10; background: #030303;
+    border: 1px solid var(--border); border-radius: 14px; overflow: hidden;
+}
+.camera-stage video, .camera-stage canvas.live {
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transform: scaleX(-1);
+}
+.camera-stage canvas.live { pointer-events: none; }
+
+.placeholder {
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 10px; color: var(--muted); font-size: 13px; text-align: center; padding: 20px; z-index: 2;
+}
+.emblem-row { display: flex; gap: 12px; font-size: 28px; margin-bottom: 4px; }
+
+.rec-badge {
+    position: absolute; top: 10px; left: 10px; z-index: 6; display: none; align-items: center; gap: 8px;
+    background: rgba(0,0,0,.75); border: 1px solid rgba(255,69,58,.6); color: #fff;
+    border-radius: 99px; padding: 7px 13px; font-size: 12px; font-weight: 700;
+}
+.rec-badge.on { display: flex; }
+.rec-badge i { width: 9px; height: 9px; border-radius: 50%; background: var(--red); animation: blink 1s infinite; }
+@keyframes blink { 50% { opacity: .25; } }
+
+.live-hint {
+    position: absolute; top: 10px; right: 10px; z-index: 6; display: none; max-width: 70%;
+    background: rgba(0,0,0,.82); border: 1px solid var(--gold); color: var(--gold);
+    border-radius: 12px; padding: 7px 12px; font-size: 12px; font-weight: 700;
+}
+.live-hint.on { display: block; }
+
+.countdown {
+    position: absolute; inset: 0; z-index: 7; display: none; align-items: center; justify-content: center;
+    flex-direction: column; font-size: 110px; font-weight: 800; background: rgba(0,0,0,.5); color: var(--accent);
+}
+.countdown small { font-size: 14px; color: #fff; font-weight: 600; margin-top: -6px; }
+.countdown.on { display: flex; }
+
+.stage-toast {
+    position: absolute; top: 54px; left: 50%; transform: translateX(-50%); z-index: 30; display: none;
+    max-width: 90%; text-align: center; padding: 10px 14px; border-radius: 12px; font-size: 12px; line-height: 1.45;
+    background: rgba(0,0,0,.9); border: 1px solid var(--accent); color: var(--accent);
+}
+.stage-toast.error { border-color: var(--red); color: #ff8a80; }
+.stage-toast.show { display: block; }
+
+/* decision overlay (works in normal + fullscreen) */
+.overlay {
+    position: absolute; left: 10px; right: 10px; bottom: 10px; max-height: calc(100% - 20px); overflow-y: auto;
+    z-index: 20; display: none; background: rgba(8,8,8,.95);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border: 1px solid var(--gold); border-radius: 14px; padding: 16px;
+    box-shadow: 0 10px 40px rgba(0,0,0,.7);
+}
+.overlay.open { display: block; }
+.ov-head { font-size: 15px; font-weight: 800; color: var(--gold); margin-bottom: 8px; display: flex; justify-content: space-between; gap: 8px; }
+.ov-head.ok { color: var(--accent); }
+.ov-head.bad { color: var(--red); }
+.ov-step { font-size: 11px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+.ov-text { font-size: 13px; line-height: 1.55; color: #e5e5ea; margin-bottom: 10px; overflow-wrap: anywhere; }
+.ov-card { background: var(--panel2); border: 1px solid var(--border-active); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }
+.ov-sign { font-size: 18px; font-weight: 800; overflow-wrap: anywhere; }
+.ov-meaning { font-size: 14px; color: var(--accent); font-weight: 700; margin-top: 3px; overflow-wrap: anywhere; }
+.ov-meta { font-size: 11px; color: var(--muted); margin-top: 4px; }
+.ov-q { font-size: 14px; font-weight: 700; margin-bottom: 10px; }
+.ov-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.ov-actions .btn { flex: 1 1 140px; }
+.ov-hint { font-size: 11px; color: var(--muted); line-height: 1.6; margin-top: 10px; }
+.ov-hint b { color: #fff; }
+.ov-link { background: none; color: var(--muted); font-size: 11px; text-decoration: underline; margin-top: 10px; padding: 4px 0; }
+.spinner {
+    display: inline-block; width: 14px; height: 14px; border: 2px solid var(--border-active);
+    border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 6px;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* fullscreen */
+.fs-bar, .details-sheet { display: none; }
+.camera-stage.is-fullscreen {
+    position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100dvh !important;
+    max-width: none !important; aspect-ratio: auto !important; border-radius: 0 !important; border: none !important;
+    background: #000 !important; z-index: 8888 !important;
+}
+.camera-stage.is-fullscreen video, .camera-stage.is-fullscreen canvas.live { object-fit: cover; }
+.camera-stage.is-fullscreen .rec-badge, .camera-stage.is-fullscreen .live-hint { top: max(14px, env(safe-area-inset-top)); }
+.camera-stage.is-fullscreen .stage-toast { top: calc(max(14px, env(safe-area-inset-top)) + 44px); }
+.camera-stage.is-fullscreen .fs-bar {
+    display: flex; position: absolute; bottom: max(18px, env(safe-area-inset-bottom)); left: 12px; right: 12px;
+    gap: 10px; justify-content: center; flex-wrap: wrap; z-index: 25;
+}
+.camera-stage.is-fullscreen .overlay {
+    left: 50%; right: auto; transform: translateX(-50%); width: calc(100% - 24px); max-width: 580px;
+    bottom: calc(82px + env(safe-area-inset-bottom)); max-height: calc(100% - 150px);
+}
+.fs-btn {
+    padding: 12px 16px; border-radius: 99px; font-size: 12px; font-weight: 700;
+    background: rgba(18,18,18,.92); color: #fff; border: 1px solid rgba(255,255,255,.22);
+    backdrop-filter: blur(8px);
+}
+.fs-btn:disabled { opacity: .4; cursor: not-allowed; }
+.fs-btn.recording { background: var(--red); border-color: var(--red); }
+.fs-btn.exit { background: #fff; color: #000; border-color: #fff; }
+.camera-stage.is-fullscreen .details-sheet.open {
+    display: block; position: absolute; left: 50%; transform: translateX(-50%); z-index: 28;
+    width: calc(100% - 24px); max-width: 460px; bottom: calc(82px + env(safe-area-inset-bottom));
+    max-height: calc(100% - 150px); overflow-y: auto; background: rgba(8,8,8,.96); border: 1px solid var(--border-active);
+    border-radius: 14px; padding: 16px;
+}
+.details-sheet h4 { font-size: 14px; color: var(--gold); margin-bottom: 10px; }
+.details-sheet label { display: block; font-size: 11px; font-weight: 600; color: #d1d1d6; margin: 10px 0 6px; }
+
+/* ================= CONTROLS / FORMS ================= */
+.controls { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 15px; }
+.btn {
+    padding: 12px 16px; border-radius: 10px; font-size: 12.5px; font-weight: 700; transition: .2s;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+}
+.btn:hover:not(:disabled) { transform: translateY(-1px); opacity: .92; }
+.btn:disabled { opacity: .35; cursor: not-allowed; }
+.primary { background: var(--accent); color: #000; }
+.success { background: #fff; color: #000; }
+.danger { background: var(--red); color: #fff; }
+.danger-outline { background: var(--red-dim); color: var(--red); border: 1px solid rgba(255,69,58,.5); }
+.secondary { background: var(--panel2); border: 1px solid var(--border-active); color: #fff; }
+.gold-btn { background: var(--gold-dim); border: 1px solid rgba(245,176,65,.45); color: var(--gold); }
+.btn.recording { background: var(--red); color: #fff; }
+
+.form-group { margin-bottom: 15px; }
+.form-group label, .form-label { display: block; font-size: 12px; color: #d1d1d6; font-weight: 600; margin-bottom: 8px; }
+.form-control, .details-sheet input, .details-sheet select, .details-sheet textarea, .id-row input {
+    width: 100%; background: var(--panel2); border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px 13px; color: #fff; outline: none; transition: border-color .2s;
+}
+.id-row input { font-weight: 600; font-size: 13px; }
+.form-control:focus, .details-sheet input:focus, .details-sheet select:focus, .details-sheet textarea:focus, .id-row input:focus { border-color: var(--accent); }
+textarea.form-control, .details-sheet textarea { min-height: 80px; resize: vertical; }
+.check-row { display: flex; align-items: center; gap: 9px; font-size: 12px; color: #d1d1d6; margin-bottom: 10px; cursor: pointer; }
+.check-row input { width: 16px; height: 16px; accent-color: var(--accent); }
+.info { color: var(--muted); font-size: 11px; line-height: 1.65; margin-top: 10px; }
+
+.detection-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; margin-top: 15px; }
+.detection { background: var(--panel2); border: 1px solid var(--border); padding: 12px 7px; text-align: center; border-radius: 10px; }
+.detection.priority { border-color: rgba(0,229,160,.32); }
+.detection strong { display: block; font-size: 11px; margin-bottom: 5px; }
+.detection span { color: var(--red); font-size: 10px; font-weight: 600; }
+.detection span.detected { color: var(--accent); }
+
+.message { display: none; padding: 12px; border-radius: 10px; font-size: 12px; margin-top: 13px; line-height: 1.5; }
+.message.error { display: block; background: var(--red-dim); border: 1px solid rgba(255,69,58,.35); color: #ff8a80; }
+.message.success { display: block; background: var(--accent-dim); border: 1px solid rgba(0,229,160,.3); color: var(--accent); }
+
+/* ================= CAPTURE SUMMARY ================= */
+.cap-stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 9px; margin-bottom: 14px; }
+.cap-stat { background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 6px; text-align: center; }
+.cap-stat strong { display: block; font-size: 17px; color: var(--accent); }
+.cap-stat small { font-size: 10px; color: var(--muted); }
+.replay-box { background: #030303; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.replay-box canvas { display: block; width: 100%; height: auto; }
+.replay-controls { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.replay-controls input[type=range] { flex: 1; accent-color: var(--accent); }
+.replay-controls small { color: var(--muted); font-size: 11px; min-width: 70px; text-align: right; }
+.motion-label { font-size: 11px; color: var(--muted); margin: 14px 0 6px; }
+#motionCanvas { width: 100%; height: 70px; background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; display: block; }
+
+/* ================= SIDE CARDS ================= */
+.lib-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin-bottom: 12px; }
+.lib-stat { background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 6px; text-align: center; }
+.lib-stat strong { display: block; font-size: 20px; color: var(--accent); }
+.lib-stat small { font-size: 10px; color: var(--muted); }
+.list { display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow: auto; }
+.list-item { background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+.list-item strong { display: block; font-size: 12.5px; margin-bottom: 3px; overflow-wrap: anywhere; }
+.list-item small { color: var(--muted); font-size: 10.5px; line-height: 1.5; }
+.empty { color: var(--muted); font-size: 12px; text-align: center; padding: 18px; }
+.steps { padding-left: 18px; color: #d1d1d6; font-size: 12px; line-height: 1.8; }
+.steps b { color: var(--accent); }
+
+@media (max-width: 1024px) {
+    .layout { grid-template-columns: 1fr; }
+    .specialist-banner { grid-template-columns: 1fr; gap: 14px; }
+}
+@media (max-width: 600px) {
+    .app { padding: 14px; }
+    .camera-stage { aspect-ratio: 4 / 3; }
+    .detection-grid { grid-template-columns: repeat(2, 1fr); }
+    .cap-stats { grid-template-columns: repeat(3, 1fr); }
+    .controls .btn { flex: 1 1 45%; }
+    .countdown { font-size: 80px; }
+    .overlay { padding: 12px; }
+}
+</style>
+</head>
+<body>
+
+<!-- ================= SPLASH ================= -->
+<div id="splashScreen">
+    <div class="splash-logo-wrap">
+        <svg width="50" height="50" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="6" y="6" width="52" height="52" rx="14" stroke="#00E5A0" stroke-width="3"/>
+            <path d="M22 38V24C22 22.3431 23.3431 21 25 21C26.6569 21 28 22.3431 28 24V34" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+            <path d="M28 32V20C28 18.3431 29.3431 17 31 17C32.6569 17 34 18.3431 34 20V34" stroke="#00E5A0" stroke-width="3" stroke-linecap="round"/>
+            <path d="M34 32V22C34 20.3431 35.3431 19 37 19C38.6569 19 40 20.3431 40 22V36C40 42.6274 34.6274 48 28 48H26C21.5817 48 18 44.4183 18 40V34C18 32.3431 19.3431 31 21 31C22.6569 31 24 32.3431 24 34" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+            <circle cx="46" cy="18" r="3" fill="#00E5A0"/>
+        </svg>
+    </div>
+    <div class="splash-title">Sign<span>Bridge</span> AI</div>
+    <div class="splash-sub">Trainer Engine · Smart Duplicate-Aware Training</div>
+    <div class="splash-bar"><div class="splash-progress"></div></div>
+</div>
+
+<div class="app">
+
+    <header class="header">
+        <div class="brand-wrap">
+            <div class="brand-icon">
+                <svg width="24" height="24" viewBox="0 0 64 64" fill="none">
+                    <path d="M22 38V24C22 22.3 23.3 21 25 21C26.7 21 28 22.3 28 24V34" stroke="#FFF" stroke-width="4" stroke-linecap="round"/>
+                    <path d="M28 32V20C28 18.3 29.3 17 31 17C32.7 17 34 18.3 34 20V34" stroke="#00E5A0" stroke-width="4" stroke-linecap="round"/>
+                    <path d="M34 32V22C34 20.3 35.3 19 37 19C38.7 19 40 20.3 40 22V36C40 42.6 34.6 48 28 48H26C21.6 48 18 44.4 18 40V34" stroke="#FFF" stroke-width="4" stroke-linecap="round"/>
+                </svg>
+            </div>
+            <div>
+                <div class="logo">Sign<span>Bridge</span> AI · Trainer Engine</div>
+                <p>Record gesture frames · check against saved signs · add as new sign or extra sample</p>
+            </div>
+        </div>
+        <div class="header-right">
+            <a class="btn secondary" href="lv.html">🤟 Live Recognition</a>
+            <a class="btn secondary" href="signspecialist.html">🎓 Specialist Studio</a>
+            <div class="status"><span class="dot" id="backendDot"></span><span id="backendStatus">Checking backend...</span></div>
+        </div>
+    </header>
+
+    <section class="specialist-banner">
+        <div>
+            <h3>🔑 Specialist ID (Trainer Verification)</h3>
+            <p>Sirf verified specialist hi signs add kar sakta hai. Har naya sign ya extra sample isi ID ke naam par save hota hai aur aapki training statistics me count hota hai.</p>
+        </div>
+        <div>
+            <div class="id-head">
+                <label for="specialistId">Enter Your Specialist ID *</label>
+                <span class="id-badge" id="idStatusBadge">Required</span>
+            </div>
+            <div class="id-row">
+                <input type="text" id="specialistId" placeholder="e.g. SPEC-ISL-101" maxlength="100" autocomplete="off">
+                <button type="button" class="btn secondary" id="lockIdBtn">Lock ID</button>
+            </div>
+        </div>
+    </section>
+
+    <div class="layout">
+
+        <!-- LEFT -->
+        <section>
+            <div class="card">
+                <div class="card-title">
+                    <h2>🎥 Gesture Capture Camera</h2>
+                    <small id="engineStatus">Camera off</small>
+                </div>
+
+                <div class="camera-stage" id="cameraStage">
+                    <video id="inputVideo" autoplay muted playsinline></video>
+                    <canvas id="outputCanvas" class="live"></canvas>
+
+                    <div class="rec-badge" id="recBadge"><i></i><span id="recBadgeText">REC 0:00 · 0 frames</span></div>
+                    <div class="live-hint" id="liveHint"></div>
+                    <div class="countdown" id="countdownBox"><span id="countdownNum">3</span><small>Get your hands in position</small></div>
+                    <div class="stage-toast" id="stageToast"></div>
+
+                    <!-- MATCH CHECK / YES-NO DECISION (visible on camera, also in full screen) -->
+                    <div class="overlay" id="decisionOverlay"></div>
+
+                    <!-- FULLSCREEN CONTROL BAR -->
+                    <div class="fs-bar">
+                        <button type="button" class="fs-btn" id="fsRecordBtn" disabled>⏺ Start Recording</button>
+                        <button type="button" class="fs-btn" id="fsDetailsBtn">✎ Sign Details</button>
+                        <button type="button" class="fs-btn exit" id="fsExitBtn">✕ Exit Full Screen</button>
+                    </div>
+
+                    <!-- FULLSCREEN SIGN DETAILS (synced with the main form) -->
+                    <div class="details-sheet" id="detailsSheet">
+                        <h4>✎ Sign Details</h4>
+                        <label for="fsSpecialistId">Specialist ID *</label>
+                        <input type="text" id="fsSpecialistId" maxlength="100" autocomplete="off">
+                        <label for="fsSignName">Sign / Gesture Name *</label>
+                        <input type="text" id="fsSignName" maxlength="100" autocomplete="off">
+                        <label for="fsSignMeaning">Meaning / Spoken Output *</label>
+                        <textarea id="fsSignMeaning" maxlength="500"></textarea>
+                        <label for="fsSignLanguage">Sign Language</label>
+                        <select id="fsSignLanguage">
+                            <option value="ISL">Indian Sign Language (ISL)</option>
+                            <option value="ASL">American Sign Language (ASL)</option>
+                        </select>
+                        <div class="controls"><button type="button" class="btn primary" id="fsDetailsDoneBtn" style="flex:1">Done</button></div>
+                    </div>
+
+                    <div class="placeholder" id="placeholder">
+                        <div class="emblem-row"><span>🤟</span><span>👋</span><span>🤲</span><span>✋</span></div>
+                        <strong>Camera is currently off</strong>
+                        <span>Start the camera, fill the sign details and record the complete gesture.</span>
+                    </div>
+                </div>
+
+                <div class="controls">
+                    <button class="btn primary" id="startBtn">📷 Start Camera</button>
+                    <button class="btn success" id="recordBtn" disabled>⏺ Start Recording</button>
+                    <button class="btn gold-btn" id="fullscreenBtn">⛶ Full Screen Mode</button>
+                    <button class="btn secondary" id="recheckBtn" disabled>🔍 Check &amp; Save Again</button>
+                    <button class="btn danger" id="stopBtn" disabled>⏹ Stop Camera</button>
+                </div>
+
+                <div class="detection-grid">
+                    <div class="detection priority"><strong>LEFT HAND</strong><span id="leftStatus">Not detected</span></div>
+                    <div class="detection priority"><strong>RIGHT HAND</strong><span id="rightStatus">Not detected</span></div>
+                    <div class="detection"><strong>UPPER BODY</strong><span id="poseStatus">Not detected</span></div>
+                    <div class="detection"><strong>EXPRESSION</strong><span id="faceStatus">Not detected</span></div>
+                </div>
+
+                <div id="messageBox" class="message"></div>
+                <p class="info">
+                    💡 Tip: Full Screen Mode me bhi match-check aur Yes / No ka sawal camera screen par hi aata hai. Recording shuru karne se pehle Sign Details (✎) bhar lein.
+                </p>
+            </div>
+
+            <div class="card">
+                <div class="card-title">
+                    <h2>🎞 Captured Frame Movements</h2>
+                    <small id="capStatus">Nothing recorded yet</small>
+                </div>
+
+                <div class="cap-stats">
+                    <div class="cap-stat"><strong id="capFrames">0</strong><small>Frames</small></div>
+                    <div class="cap-stat"><strong id="capDuration">0s</strong><small>Duration</small></div>
+                    <div class="cap-stat"><strong id="capFps">0</strong><small>FPS</small></div>
+                    <div class="cap-stat"><strong id="capHands">–</strong><small>Hands (L / R)</small></div>
+                    <div class="cap-stat"><strong id="capMotion">0</strong><small>Avg motion</small></div>
+                </div>
+
+                <div class="replay-box"><canvas id="replayCanvas" width="640" height="400"></canvas></div>
+
+                <div class="replay-controls">
+                    <button class="btn secondary" id="replayBtn" disabled>▶ Replay Frames</button>
+                    <input type="range" id="replaySlider" min="0" max="0" value="0" disabled>
+                    <small id="replayLabel">Frame 0 / 0</small>
+                </div>
+
+                <div class="motion-label">Hand movement per frame (higher = more motion)</div>
+                <canvas id="motionCanvas" width="640" height="70"></canvas>
+            </div>
+        </section>
+
+        <!-- RIGHT -->
+        <section>
+            <div class="card">
+                <div class="card-title"><h2>Sign Details</h2><small>Used when a NEW sign is created</small></div>
+
+                <div class="form-group">
+                    <label for="signName">Sign / Gesture Name *</label>
+                    <input type="text" id="signName" class="form-control" maxlength="100" placeholder="Example: WATER" autocomplete="off">
+                </div>
+                <div class="form-group">
+                    <label for="signMeaning">Meaning / Spoken Output *</label>
+                    <textarea id="signMeaning" class="form-control" maxlength="500" placeholder="Example: Mujhe paani chahiye."></textarea>
+                </div>
+                <div class="form-group">
+                    <label for="signLanguage">Sign Language</label>
+                    <select id="signLanguage" class="form-control">
+                        <option value="ISL">Indian Sign Language (ISL)</option>
+                        <option value="ASL">American Sign Language (ASL)</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="closeLevel">Similar-sign alert level</label>
+                    <select id="closeLevel" class="form-control">
+                        <option value="15">Sensitive — alert at 15% similarity</option>
+                        <option value="30" selected>Balanced — alert at 30% similarity</option>
+                        <option value="50">Strict — alert at 50% similarity</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="countdownSecs">Countdown before recording</label>
+                    <select id="countdownSecs" class="form-control">
+                        <option value="0">Off</option>
+                        <option value="3" selected>3 seconds</option>
+                        <option value="5">5 seconds</option>
+                    </select>
+                </div>
+                <label class="check-row"><input type="checkbox" id="autoStop" checked> Auto-stop when hands leave the frame</label>
+                <label class="check-row"><input type="checkbox" id="autoSave" checked> Auto-save as new sign when no similar sign exists</label>
+
+                <p class="info">Similarity ek heuristic matching score hai (probability nahi). Agar bahut zyada alerts aayein toh level Strict kar dein.</p>
+            </div>
+
+            <div class="card">
+                <div class="card-title"><h2>How it works</h2></div>
+                <ol class="steps">
+                    <li>Camera start karein aur <b>Sign Details</b> bharein.</li>
+                    <li><b>Start Recording</b> dabayein aur poora gesture karein — har frame ka movement capture hota hai.</li>
+                    <li>Engine saved signs se compare karta hai. Agar koi <b>close</b> mila toh camera par poochega: <i>“Kya yahi sign hai?”</i></li>
+                    <li><b>Yes</b> → recording usi sign ka extra sample ban jaati hai. <b>No</b> → naya sign create hota hai.</li>
+                </ol>
+            </div>
+
+            <div class="card">
+                <div class="card-title">
+                    <h2>Sign Library Overview</h2>
+                    <button class="btn secondary" style="padding:8px 12px;font-size:11px;" id="refreshLibBtn">↻ Refresh</button>
+                </div>
+                <div class="lib-grid">
+                    <div class="lib-stat"><strong id="libSigns">0</strong><small>Signs</small></div>
+                    <div class="lib-stat"><strong id="libSamples">0</strong><small>Samples</small></div>
+                    <div class="lib-stat"><strong id="libAvg">0</strong><small>Avg / sign</small></div>
+                </div>
+                <div class="form-label">Signs that need more samples</div>
+                <div class="list" id="needsList"><div class="empty">Loading...</div></div>
+            </div>
+
+            <div class="card">
+                <div class="card-title">
+                    <h2>Session Log</h2>
+                    <button class="btn secondary" style="padding:8px 12px;font-size:11px;" id="clearLogBtn">Clear</button>
+                </div>
+                <div class="list" id="logList"><div class="empty">No actions in this browser yet.</div></div>
+            </div>
+        </section>
+    </div>
+</div>
+
+<script>
+/* ================= SPLASH ================= */
+window.addEventListener("load", () => {
+    setTimeout(() => $("splashScreen")?.classList.add("fade-out"), 3000);
+});
+
+const $ = (id) => document.getElementById(id);
+
+/* ================= CONFIG ================= */
+const API_BASE = "https://signbridge-o1cy.onrender.com";
+const API = `${API_BASE}/api/signspecialist`;
+
+const FRAME_INTERVAL = 150;          // ms between captured frames
+const MAX_FRAMES = 300;
+const MIN_FRAMES = 8;
+const AUTO_STOP_NO_HAND_MS = 1600;
+const NO_HAND_TIMEOUT_MS = 12000;
+const LIVE_HINT_INTERVAL = 3000;
+const LIVE_HINT_FRAMES = 40;
+
+const SPECIALIST_KEY = "signbridge_specialist_id";
+const SETTINGS_KEY = "signbridge_trainer_engine_settings_v1";
+const LOG_KEY = "signbridge_trainer_engine_log_v1";
+
+const FACE_INDICES = [10, 33, 133, 144, 145, 152, 153, 154, 155, 159, 160, 161, 263, 362, 373, 374, 380, 381, 386, 387];
+const LEFT_START = 192, RIGHT_START = 255, HAND_LEN = 63;
+
+/* ================= STATE ================= */
+const video = $("inputVideo");
+const canvas = $("outputCanvas");
+const ctx = canvas.getContext("2d");
+const stage = $("cameraStage");
+
+let holistic = null, camStream = null, cameraActive = false, processing = false;
+let state = "off";
+let capture = emptyCapture();
+let matchQueue = [], matchIndex = 0, rejectedMatches = [];
+let conflictInfo = null, lastSaveAction = null, lastCheck = null;
+let lastHandSeen = 0, lastCaptureTime = 0, recTimer = null, countdownCancel = null;
+let lastHintAt = 0, hintBusy = false, toastTimer = null;
+let replay = { running: false, raf: 0, start: 0 };
+let sessionLog = loadLog();
+
+const STATE_LABELS = {
+    off: "Camera off", ready: "Ready to record", countdown: "Get ready…", recording: "● Recording gesture…",
+    checking: "Checking saved signs…", decision: "Waiting for your answer", saving: "Saving…",
+    pending: "Recording ready — not saved yet", saved: "Saved ✓", error: "Needs attention"
+};
+
+function emptyCapture() {
+    return { frames: [], times: [], motion: [], startedAt: 0, saved: false };
+}
+
+/* ================= HELPERS ================= */
+function cleanText(v) { return String(v ?? "").replace(/\s+/g, " ").trim(); }
+
+function escapeHTML(v) {
+    return String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+
+const pct = (n) => `${Math.round(Number(n) || 0)}%`;
+
+async function fetchJSON(url, options = {}, timeoutMs = 15000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        const response = await fetch(url, { ...options, signal: controller.signal });
+        let data = {};
+        try { data = await response.json(); } catch (_) { data = {}; }
+        return { response, data };
+    } catch (error) {
+        if (error.name === "AbortError") throw new Error("Server is taking too long to respond (it may be waking up). Please try again.");
+        throw new Error("Network error. Check your internet connection.");
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+function notify(text, type = "success") {
+    const box = $("messageBox");
+    box.textContent = text || "";
+    box.className = text ? `message ${type}` : "message";
+    const toast = $("stageToast");
+    if (!text) { toast.classList.remove("show"); return; }
+    toast.textContent = text;
+    toast.className = `stage-toast show ${type === "error" ? "error" : ""}`;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove("show"), 4500);
+}
+
+function loadLog() {
+    try { const v = JSON.parse(localStorage.getItem(LOG_KEY)); return Array.isArray(v) ? v : []; } catch (_) { return []; }
+}
+function saveLog() { try { localStorage.setItem(LOG_KEY, JSON.stringify(sessionLog.slice(0, 60))); } catch (_) {} }
+
+function logEvent(text) {
+    sessionLog.unshift({ time: new Date().toISOString(), text });
+    sessionLog = sessionLog.slice(0, 60);
+    saveLog();
+    renderLog();
+}
+
+function renderLog() {
+    const list = $("logList");
+    list.innerHTML = "";
+    if (!sessionLog.length) { list.innerHTML = '<div class="empty">No actions in this browser yet.</div>'; return; }
+    for (const item of sessionLog) {
+        const row = document.createElement("div");
+        row.className = "list-item";
+        const t = document.createElement("strong");
+        t.textContent = item.text;
+        const s = document.createElement("small");
+        s.textContent = new Date(item.time).toLocaleString();
+        row.append(t, s);
+        list.appendChild(row);
+    }
+}
+
+/* ================= SETTINGS + SPECIALIST ID + FULLSCREEN FIELD SYNC ================= */
+const SYNC_PAIRS = [
+    ["specialistId", "fsSpecialistId"], ["signName", "fsSignName"],
+    ["signMeaning", "fsSignMeaning"], ["signLanguage", "fsSignLanguage"]
+];
+
+function setPair(mainId, value) {
+    const pair = SYNC_PAIRS.find(p => p[0] === mainId);
+    $(mainId).value = value;
+    if (pair) $(pair[1]).value = value;
+}
+
+SYNC_PAIRS.forEach(([a, b]) => {
+    const A = $(a), B = $(b);
+    const mirror = (from, to) => () => { if (to.value !== from.value) to.value = from.value; if (a === "specialistId") handleSpecialistInput(); };
+    ["input", "change"].forEach(evt => {
+        A.addEventListener(evt, mirror(A, B));
+        B.addEventListener(evt, mirror(B, A));
+    });
+});
+
+function handleSpecialistInput() {
+    const ok = cleanText($("specialistId").value).length >= 3;
+    const badge = $("idStatusBadge");
+    badge.textContent = ok ? "ID Entered ✓" : "Required";
+    badge.classList.toggle("verified", ok);
+}
+
+function loadSettings() {
+    try {
+        const s = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {};
+        if (s.closeLevel) $("closeLevel").value = s.closeLevel;
+        if (s.countdownSecs !== undefined) $("countdownSecs").value = s.countdownSecs;
+        if (typeof s.autoStop === "boolean") $("autoStop").checked = s.autoStop;
+        if (typeof s.autoSave === "boolean") $("autoSave").checked = s.autoSave;
+        if (s.language) setPair("signLanguage", s.language);
+    } catch (_) {}
+    const savedId = localStorage.getItem(SPECIALIST_KEY);
+    if (savedId) setPair("specialistId", savedId);
+    handleSpecialistInput();
+}
+
+function saveSettings() {
+    try {
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify({
+            closeLevel: $("closeLevel").value, countdownSecs: $("countdownSecs").value,
+            autoStop: $("autoStop").checked, autoSave: $("autoSave").checked, language: $("signLanguage").value
+        }));
+    } catch (_) {}
+}
+
+["closeLevel", "countdownSecs", "autoStop", "autoSave", "signLanguage"].forEach(id => $(id).addEventListener("change", saveSettings));
+
+$("lockIdBtn").addEventListener("click", () => {
+    const v = cleanText($("specialistId").value);
+    if (!v) { notify("Please enter a valid Specialist ID first.", "error"); return; }
+    localStorage.setItem(SPECIALIST_KEY, v);
+    handleSpecialistInput();
+    notify(`Specialist ID "${v}" saved for this device.`, "success");
+});
+
+function validateDetails() {
+    const missing = [];
+    if (!cleanText($("specialistId").value)) missing.push("Specialist ID");
+    if (!cleanText($("signName").value)) missing.push("Sign Name");
+    if (!cleanText($("signMeaning").value)) missing.push("Meaning");
+    if (!missing.length) return true;
+
+    notify(`Please fill: ${missing.join(", ")}.`, "error");
+    if (stage.classList.contains("is-fullscreen")) {
+        $("detailsSheet").classList.add("open");
+    } else {
+        const first = !cleanText($("specialistId").value) ? "specialistId" : !cleanText($("signName").value) ? "signName" : "signMeaning";
+        $(first).focus();
+        $(first).scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    return false;
+}
+
+/* ================= STATE → UI ================= */
+function setState(next) {
+    state = next;
+    $("engineStatus").textContent = STATE_LABELS[next] || next;
+    syncButtons();
+}
+
+function syncButtons() {
+    const idle = ["ready", "saved", "pending", "error"].includes(state);
+    ["recordBtn", "fsRecordBtn"].forEach(id => {
+        const b = $(id);
+        if (state === "recording") { b.textContent = "■ Stop Recording"; b.dataset.mode = "stop"; b.disabled = false; }
+        else if (state === "countdown") { b.textContent = "✕ Cancel Countdown"; b.dataset.mode = "cancel"; b.disabled = false; }
+        else { b.textContent = "⏺ Start Recording"; b.dataset.mode = "start"; b.disabled = !(cameraActive && idle); }
+        b.classList.toggle("recording", state === "recording");
+    });
+    $("startBtn").disabled = cameraActive;
+    $("stopBtn").disabled = !cameraActive;
+    $("recheckBtn").disabled = !(capture.frames.length >= MIN_FRAMES && !capture.saved && ["pending", "error"].includes(state));
+    $("replayBtn").disabled = capture.frames.length === 0;
+}
+
+/* ================= FEATURE EXTRACTION (same layout as the live + studio pages) ================= */
+function extractFeatures(results) {
+    const pose = results.poseLandmarks;
+    if (!pose || pose.length < 33) return null;
+    if (!results.leftHandLandmarks && !results.rightHandLandmarks) return null;
+
+    const ls = pose[11], rs = pose[12];
+    if (!ls || !rs) return null;
+    const cx = (ls.x + rs.x) / 2, cy = (ls.y + rs.y) / 2;
+    const scale = Math.max(Math.hypot(ls.x - rs.x, ls.y - rs.y), 0.001);
+    const f = [];
+
+    for (const p of pose) f.push((p.x - cx) / scale, (p.y - cy) / scale, p.z / scale, p.visibility ?? 0);
+
+    const face = results.faceLandmarks;
+    for (const i of FACE_INDICES) {
+        const p = face?.[i];
+        if (p) f.push((p.x - cx) / scale, (p.y - cy) / scale, p.z / scale); else f.push(0, 0, 0);
+    }
+    for (const hand of [results.leftHandLandmarks, results.rightHandLandmarks]) {
+        for (let i = 0; i < 21; i++) {
+            const p = hand?.[i];
+            if (p) f.push((p.x - cx) / scale, (p.y - cy) / scale, p.z / scale); else f.push(0, 0, 0);
+        }
+    }
+    return f;
+}
+
+function handPresent(f, start) {
+    for (let i = start; i < start + HAND_LEN; i++) if (f[i] !== 0) return true;
+    return false;
+}
+
+function frameMotion(a, b) {
+    let total = 0, count = 0;
+    for (const start of [LEFT_START, RIGHT_START]) {
+        if (handPresent(a, start) && handPresent(b, start)) {
+            for (let i = start; i < start + HAND_LEN; i++) { const d = a[i] - b[i]; total += d * d; count++; }
+        }
+    }
+    return count ? Math.sqrt(total / count) : 0;
+}
+
+/* ================= CAMERA ================= */
+function updateDetection(id, ok) {
+    const el = $(id);
+    el.textContent = ok ? "Detected ✓" : "Not detected";
+    el.classList.toggle("detected", ok);
+}
+
+function onResults(results) {
+    if (!cameraActive) return;
+    const w = video.videoWidth, h = video.videoHeight;
+    if (!w || !h) return;
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+
+    ctx.clearRect(0, 0, w, h);
+    if (results.poseLandmarks) drawConnectors(ctx, results.poseLandmarks, POSE_CONNECTIONS, { color: "rgba(255,255,255,.28)", lineWidth: 2 });
+    if (results.leftHandLandmarks) {
+        drawConnectors(ctx, results.leftHandLandmarks, HAND_CONNECTIONS, { color: "#00e5a0", lineWidth: 4 });
+        drawLandmarks(ctx, results.leftHandLandmarks, { color: "#fff", radius: 3.5 });
+    }
+    if (results.rightHandLandmarks) {
+        drawConnectors(ctx, results.rightHandLandmarks, HAND_CONNECTIONS, { color: "#f5b041", lineWidth: 4 });
+        drawLandmarks(ctx, results.rightHandLandmarks, { color: "#fff", radius: 3.5 });
+    }
+
+    updateDetection("leftStatus", !!results.leftHandLandmarks);
+    updateDetection("rightStatus", !!results.rightHandLandmarks);
+    updateDetection("poseStatus", !!results.poseLandmarks);
+    updateDetection("faceStatus", !!results.faceLandmarks);
+
+    if (state !== "recording") return;
+
+    const now = Date.now();
+    const hasHand = !!(results.leftHandLandmarks || results.rightHandLandmarks);
+
+    if (hasHand) {
+        lastHandSeen = now;
+        if (now - lastCaptureTime >= FRAME_INTERVAL) {
+            const features = extractFeatures(results);
+            if (features) {
+                const prev = capture.frames[capture.frames.length - 1];
+                capture.frames.push(features);
+                capture.times.push(now - capture.startedAt);
+                capture.motion.push(prev ? frameMotion(prev, features) : 0);
+                lastCaptureTime = now;
+                updateRecUI();
+                if (capture.frames.length >= MAX_FRAMES) { stopRecording("max"); return; }
+                maybeLiveHint(now);
+            }
+        }
+    } else if (capture.frames.length >= MIN_FRAMES && $("autoStop").checked && now - lastHandSeen > AUTO_STOP_NO_HAND_MS) {
+        stopRecording("hands-left");
+    } else if (!capture.frames.length && now - capture.startedAt > NO_HAND_TIMEOUT_MS) {
+        abortRecording();
+        notify("No hands were detected. Keep both hands clearly inside the frame and try again.", "error");
+        setState("ready");
+    }
+}
+
+async function startCamera() {
+    try {
+        if (cameraActive) return;
+        if (!window.Holistic) throw new Error("MediaPipe failed to load. Refresh and try again.");
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error("Camera access requires HTTPS or localhost.");
+
+        camStream = await navigator.mediaDevices.getUserMedia({
+            video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" }, audio: false
+        });
+        video.srcObject = camStream;
+        await video.play();
+
+        holistic = new Holistic({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/holistic/${f}` });
+        holistic.setOptions({
+            modelComplexity: 1, smoothLandmarks: true, enableSegmentation: false,
+            refineFaceLandmarks: false, minDetectionConfidence: 0.65, minTrackingConfidence: 0.65
+        });
+        holistic.onResults(onResults);
+
+        cameraActive = true;
+        $("placeholder").classList.add("hidden");
+        if (state === "off") setState("ready"); else syncButtons();
+        processCamera();
+    } catch (error) {
+        console.error(error);
+        const denied = error && (error.name === "NotAllowedError" || error.name === "PermissionDeniedError");
+        notify(denied ? "Camera permission was denied. Allow camera access and try again." : (error.message || "Unable to start camera."), "error");
+        stopCamera();
+    }
+}
+
+async function processCamera() {
+    while (cameraActive) {
+        if (video.readyState >= 2 && !processing && holistic) {
+            processing = true;
+            try { await holistic.send({ image: video }); }
+            catch (e) { console.error("MediaPipe error:", e); }
+            finally { processing = false; }
+        }
+        await new Promise(r => setTimeout(r, 20));
+    }
+}
+
+function stopCamera() {
+    if (state === "recording" || state === "countdown") abortRecording();
+    cameraActive = false;
+    processing = false;
+    if (camStream) camStream.getTracks().forEach(t => t.stop());
+    camStream = null;
+    video.srcObject = null;
+    if (holistic) { try { holistic.close(); } catch (_) {} holistic = null; }
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    $("placeholder").classList.remove("hidden");
+    ["leftStatus", "rightStatus", "poseStatus", "faceStatus"].forEach(id => updateDetection(id, false));
+    if (["off", "ready", "countdown", "recording"].includes(state)) setState("off"); else syncButtons();
+    exitFullscreen();
+}
+
+/* ================= FULLSCREEN ================= */
+async function enterFullscreen() {
+    if (!cameraActive) await startCamera();
+    stage.classList.add("is-fullscreen");
+    document.body.style.overflow = "hidden";
+    if (stage.requestFullscreen) { try { await stage.requestFullscreen(); } catch (_) {} }
+    else if (stage.webkitRequestFullscreen) { try { stage.webkitRequestFullscreen(); } catch (_) {} }
+}
+
+async function exitFullscreen() {
+    stage.classList.remove("is-fullscreen");
+    $("detailsSheet").classList.remove("open");
+    document.body.style.overflow = "";
+    if (document.fullscreenElement) { try { await document.exitFullscreen(); } catch (_) {} }
+    else if (document.webkitFullscreenElement) { try { document.webkitExitFullscreen(); } catch (_) {} }
+}
+
+document.addEventListener("fullscreenchange", () => {
+    if (!document.fullscreenElement) {
+        stage.classList.remove("is-fullscreen");
+        $("detailsSheet").classList.remove("open");
+        document.body.style.overflow = "";
+    }
+});
+
+/* ================= RECORDING ================= */
+function runCountdown(seconds) {
+    return new Promise(resolve => {
+        setState("countdown");
+        let n = seconds;
+        const box = $("countdownBox");
+        $("countdownNum").textContent = n;
+        box.classList.add("on");
+        const timer = setInterval(() => {
+            n--;
+            if (n <= 0) { clearInterval(timer); box.classList.remove("on"); countdownCancel = null; resolve(true); }
+            else $("countdownNum").textContent = n;
+        }, 1000);
+        countdownCancel = () => { clearInterval(timer); box.classList.remove("on"); countdownCancel = null; resolve(false); };
+    });
+}
+
+async function startRecording() {
+    if (!cameraActive) { notify("Start the camera first.", "error"); return; }
+    if (!validateDetails()) return;
+    localStorage.setItem(SPECIALIST_KEY, cleanText($("specialistId").value));
+
+    hideOverlay();
+    stopReplay();
+    capture = emptyCapture();
+    matchQueue = []; matchIndex = 0; rejectedMatches = []; conflictInfo = null; lastCheck = null;
+    renderCaptureSummary();
+
+    const secs = Number($("countdownSecs").value);
+    if (secs > 0) {
+        const ok = await runCountdown(secs);
+        if (!ok || !cameraActive) { if (state === "countdown") setState(cameraActive ? "ready" : "off"); return; }
+    }
+
+    capture.startedAt = Date.now();
+    lastHandSeen = capture.startedAt;
+    lastCaptureTime = 0;
+    lastHintAt = capture.startedAt;
+    hintBusy = false;
+
+    setState("recording");
+    $("recBadge").classList.add("on");
+    updateRecUI();
+    recTimer = setInterval(updateRecUI, 200);
+}
+
+function updateRecUI() {
+    const sec = Math.max(0, Math.floor((Date.now() - capture.startedAt) / 1000));
+    $("recBadgeText").textContent = `REC ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")} · ${capture.frames.length} frames`;
+    $("capStatus").textContent = state === "recording" ? "Recording…" : $("capStatus").textContent;
+}
+
+function clearRecordingUI() {
+    clearInterval(recTimer); recTimer = null;
+    $("recBadge").classList.remove("on");
+    setHint("");
+}
+
+function abortRecording() {
+    if (countdownCancel) countdownCancel();
+    clearRecordingUI();
+    capture = emptyCapture();
+    renderCaptureSummary();
+}
+
+function stopRecording(reason = "manual") {
+    if (state !== "recording") return;
+    clearRecordingUI();
+
+    if (capture.frames.length < MIN_FRAMES) {
+        notify(`Only ${capture.frames.length} frames captured. Keep your hands in view and perform the full gesture (at least ${MIN_FRAMES} frames).`, "error");
+        capture = emptyCapture();
+        renderCaptureSummary();
+        setState("ready");
+        return;
+    }
+
+    if (reason === "max") notify("Maximum frames reached — recording stopped.", "success");
+    if (reason === "hands-left") notify("Hands left the frame — recording stopped automatically.", "success");
+
+    renderCaptureSummary();
+    runMatchCheck();
+}
+
+/* ================= LIVE HINT WHILE RECORDING ================= */
+function setHint(text) {
+    const el = $("liveHint");
+    el.textContent = text || "";
+    el.classList.toggle("on", !!text);
+}
+
+async function maybeLiveHint(now) {
+    if (state !== "recording" || hintBusy || capture.frames.length < 10 || now - lastHintAt < LIVE_HINT_INTERVAL) return;
+    hintBusy = true;
+    lastHintAt = now;
+    try {
+        const { response, data } = await fetchJSON(`${API}/check-match`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                frames: capture.frames.slice(-LIVE_HINT_FRAMES),
+                language: $("signLanguage").value,
+                threshold: Number($("closeLevel").value),
+                limit: 1
+            })
+        }, 8000);
+        if (state !== "recording") return;
+        if (response.ok && data.success !== false && data.has_close_match) {
+            const m = data.close_matches[0];
+            setHint(`Looks like saved sign: ${m.sign_name} · ${pct(m.similarity)}`);
+        } else {
+            setHint("");
+        }
+    } catch (_) { /* live hint is optional */ }
+    finally { hintBusy = false; }
+}
+
+/* ================= MATCH CHECK + YES / NO DECISION ================= */
+function showOverlay(html) {
+    const o = $("decisionOverlay");
+    o.innerHTML = html;
+    o.classList.add("open");
+    o.scrollTop = 0;
+    if (!stage.classList.contains("is-fullscreen")) stage.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+function hideOverlay() {
+    const o = $("decisionOverlay");
+    o.classList.remove("open");
+    o.innerHTML = "";
+}
+
+async function runMatchCheck() {
+    if (capture.frames.length < MIN_FRAMES) return;
+    lastSaveAction = null;
+    setState("checking");
+    showOverlay(`<div class="ov-head"><span><span class="spinner"></span>Comparing with saved signs…</span></div>
+        <p class="ov-text">Your recorded gesture (${capture.frames.length} frames) is being compared with every saved sign.</p>`);
+
+    try {
+        const { response, data } = await fetchJSON(`${API}/check-match`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                frames: capture.frames,
+                language: $("signLanguage").value,
+                threshold: Number($("closeLevel").value),
+                limit: 3
+            })
+        }, 25000);
+
+        if (!response.ok || data.success === false) throw new Error(data.error || "Match check failed.");
+
+        lastCheck = data;
+        rejectedMatches = [];
+
+        if (data.has_close_match && data.close_matches.length) {
+            matchQueue = data.close_matches;
+            matchIndex = 0;
+            setState("decision");
+            renderDecision();
+        } else if ($("autoSave").checked) {
+            await saveAsNewSign();
+        } else {
+            setState("pending");
+            renderNoMatch(data);
+        }
+    } catch (error) {
+        console.error(error);
+        setState("error");
+        showOverlay(errorHTML(error.message, "retry-check"));
+    }
+}
+
+function renderDecision() {
+    const m = matchQueue[matchIndex];
+    const total = matchQueue.length;
+    const typed = cleanText($("signName").value);
+    const more = matchIndex + 1 < total;
+
+    showOverlay(`
+        <div class="ov-head"><span>⚠ Already matching with a saved sign</span><span class="ov-step">Match ${matchIndex + 1} of ${total}</span></div>
+        <p class="ov-text">The sign you are making is <strong>already matching</strong> with
+            <strong>${escapeHTML(m.sign_name)}</strong> (${pct(m.similarity)} similar).</p>
+        <div class="ov-card">
+            <div class="ov-sign">${escapeHTML(m.sign_name)}</div>
+            <div class="ov-meaning">${escapeHTML(m.meaning || m.sign_name)}</div>
+            <div class="ov-meta">${escapeHTML(m.language || $("signLanguage").value)} · ${Number(m.total_samples || 0)} saved samples</div>
+        </div>
+        <p class="ov-q">Is this the same sign you are trying to add?</p>
+        <div class="ov-actions">
+            <button class="btn primary" data-action="yes">✓ Yes, same sign</button>
+            <button class="btn danger-outline" data-action="no">✗ No, different sign</button>
+        </div>
+        <p class="ov-hint"><b>Yes</b> → your recording is added as an extra training sample of ${escapeHTML(m.sign_name)}.<br>
+            <b>No</b> → ${more ? "we will check the next similar sign." : `“${escapeHTML(typed)}” is created as a new sign.`}</p>
+        <button class="ov-link" data-action="discard">Discard this recording</button>`);
+}
+
+function renderNoMatch(data) {
+    const near = data.nearest && data.nearest[0];
+    showOverlay(`
+        <div class="ov-head ok"><span>✅ No similar saved sign found</span></div>
+        <p class="ov-text">${near
+            ? `Nearest saved sign is <strong>${escapeHTML(near.sign_name)}</strong> (${pct(near.similarity)}), below your alert level of ${pct($("closeLevel").value)}.`
+            : "There is nothing similar in the library yet."}</p>
+        <div class="ov-actions">
+            <button class="btn primary" data-action="save-new">💾 Save as New Sign</button>
+            <button class="btn secondary" data-action="discard">Discard</button>
+        </div>`);
+}
+
+function savingHTML(text) {
+    return `<div class="ov-head"><span><span class="spinner"></span>${escapeHTML(text)}</span></div>
+        <p class="ov-text">Frames and movement timing are being stored. Please wait…</p>`;
+}
+
+function errorHTML(message, retryAction) {
+    return `<div class="ov-head bad"><span>⚠ Something went wrong</span></div>
+        <p class="ov-text">${escapeHTML(message)}</p>
+        <div class="ov-actions">
+            <button class="btn primary" data-action="${retryAction}">↻ Retry</button>
+            <button class="btn secondary" data-action="discard">Discard</button>
+        </div>`;
+}
+
+function conflictHTML() {
+    const c = conflictInfo;
+    return `<div class="ov-head"><span>⚠ A sign with this name already exists</span></div>
+        <p class="ov-text"><strong>${escapeHTML(c.sign_name)}</strong> is already saved${c.meaning ? ` (meaning: ${escapeHTML(c.meaning)})` : ""},
+            but your gesture was not close enough to be flagged as a duplicate. What do you want to do?</p>
+        <div class="ov-actions">
+            <button class="btn primary" data-action="add-existing">＋ Add as extra sample of ${escapeHTML(c.sign_name)}</button>
+            <button class="btn secondary" data-action="change-name">✎ Change name</button>
+        </div>
+        <button class="ov-link" data-action="discard">Discard this recording</button>`;
+}
+
+$("decisionOverlay").addEventListener("click", (event) => {
+    const btn = event.target.closest("[data-action]");
+    if (btn) handleOverlayAction(btn.dataset.action);
+});
+
+async function handleOverlayAction(action) {
+    switch (action) {
+        case "yes": return addSampleToSign(matchQueue[matchIndex]);
+        case "no": return answerNo();
+        case "save-new": return saveAsNewSign();
+        case "retry-check": return runMatchCheck();
+        case "retry-save": return lastSaveAction ? lastSaveAction() : null;
+        case "add-existing": return addSampleToSign(conflictInfo);
+        case "change-name":
+            hideOverlay();
+            setState("pending");
+            if (stage.classList.contains("is-fullscreen")) $("detailsSheet").classList.add("open");
+            else { $("signName").focus(); $("signName").scrollIntoView({ behavior: "smooth", block: "center" }); }
+            notify("Change the sign name, then tap “Check & Save Again”.", "success");
+            return;
+        case "discard": return discardCapture();
+        case "next": return resetForNext();
+        case "replay": hideOverlay(); return startReplay();
+    }
+}
+
+function answerNo() {
+    rejectedMatches.push(matchQueue[matchIndex]);
+    matchIndex++;
+    if (matchIndex < matchQueue.length) renderDecision();
+    else saveAsNewSign();
+}
+
+/* ================= SAVING ================= */
+function captureMeta() {
+    return { frames: capture.frames, timestamps_ms: capture.times };
+}
+
+async function saveAsNewSign() {
+    if (capture.frames.length < MIN_FRAMES) return;
+    lastSaveAction = saveAsNewSign;
+    setState("saving");
+    showOverlay(savingHTML("Creating new sign…"));
+
+    const payload = {
+        sign_name: cleanText($("signName").value),
+        meaning: cleanText($("signMeaning").value),
+        language: $("signLanguage").value,
+        specialist_id: cleanText($("specialistId").value),
+        ...captureMeta(),
+        create_only: true,
+        source: "trainer_engine",
+        similar_to: rejectedMatches.map(m => ({ sign_id: m.sign_id, sign_name: m.sign_name, similarity: m.similarity }))
+    };
+
+    try {
+        const { response, data } = await fetchJSON(`${API}/train`, {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+        }, 45000);
+
+        if (response.status === 409 && data.existing_sign_id) {
+            conflictInfo = { sign_id: data.existing_sign_id, sign_name: data.existing_sign_name, meaning: data.existing_meaning, similarity: null };
+            setState("pending");
+            showOverlay(conflictHTML());
+            return;
+        }
+        if (!response.ok || data.success === false) throw new Error(data.error || "Unable to save the new sign.");
+        onSaved("new", data);
+    } catch (error) {
+        console.error(error);
+        setState("error");
+        showOverlay(errorHTML(error.message, "retry-save"));
+    }
+}
+
+async function addSampleToSign(target) {
+    if (!target || capture.frames.length < MIN_FRAMES) return;
+    lastSaveAction = () => addSampleToSign(target);
+    setState("saving");
+    showOverlay(savingHTML(`Adding sample to ${target.sign_name}…`));
+
+    try {
+        const { response, data } = await fetchJSON(`${API}/sign/${encodeURIComponent(target.sign_id)}/sample`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                ...captureMeta(),
+                specialist_id: cleanText($("specialistId").value),
+                source: "trainer_engine",
+                similarity: target.similarity ?? null
+            })
+        }, 45000);
+
+        if (!response.ok || data.success === false) throw new Error(data.error || "Unable to add the sample.");
+        onSaved("sample", data);
+    } catch (error) {
+        console.error(error);
+        setState("error");
+        showOverlay(errorHTML(error.message, "retry-save"));
+    }
+}
+
+function onSaved(kind, data) {
+    capture.saved = true;
+    setState("saved");
+    $("capStatus").textContent = "Saved ✓";
+
+    const q = data.quality || {};
+    const meta = `${capture.frames.length} frames${q.duration_ms ? ` · ${(q.duration_ms / 1000).toFixed(1)}s` : ""} · ${escapeHTML(data.language || $("signLanguage").value)}`;
+
+    if (kind === "new") {
+        logEvent(`Created new sign “${data.sign_name}” (${capture.frames.length} frames)`);
+        showOverlay(`
+            <div class="ov-head ok"><span>🎉 New sign created</span></div>
+            <div class="ov-card">
+                <div class="ov-sign">${escapeHTML(data.sign_name)}</div>
+                <div class="ov-meaning">${escapeHTML(data.meaning)}</div>
+                <div class="ov-meta">${meta} · sample #${Number(data.total_samples || 1)}</div>
+            </div>
+            <p class="ov-text">It is now part of the library and will be recognised on the live page for everyone.</p>
+            <div class="ov-actions">
+                <button class="btn primary" data-action="next">⏺ Record Next Sign</button>
+                <button class="btn secondary" data-action="replay">▶ Replay Frames</button>
+            </div>`);
+        notify(`New sign "${data.sign_name}" saved.`, "success");
+    } else {
+        logEvent(`Added sample #${data.total_samples} to “${data.sign_name}” (${capture.frames.length} frames)`);
+        showOverlay(`
+            <div class="ov-head ok"><span>✅ Added to existing sign</span></div>
+            <div class="ov-card">
+                <div class="ov-sign">${escapeHTML(data.sign_name)}</div>
+                <div class="ov-meaning">${escapeHTML(data.meaning || "")}</div>
+                <div class="ov-meta">${meta} · now ${Number(data.total_samples || 0)} samples</div>
+            </div>
+            <p class="ov-text">More samples make this sign easier to recognise for different people.</p>
+            <div class="ov-actions">
+                <button class="btn primary" data-action="next">⏺ Record Next Sign</button>
+                <button class="btn secondary" data-action="replay">▶ Replay Frames</button>
+            </div>`);
+        notify(`Sample added to "${data.sign_name}".`, "success");
+    }
+    loadLibraryStats();
+}
+
+function discardCapture() {
+    if (capture.frames.length) logEvent(`Discarded a ${capture.frames.length}-frame recording`);
+    hideOverlay();
+    stopReplay();
+    capture = emptyCapture();
+    matchQueue = []; matchIndex = 0; rejectedMatches = []; conflictInfo = null;
+    renderCaptureSummary();
+    setState(cameraActive ? "ready" : "off");
+}
+
+function resetForNext() {
+    hideOverlay();
+    stopReplay();
+    capture = emptyCapture();
+    matchQueue = []; matchIndex = 0; rejectedMatches = []; conflictInfo = null;
+    setPair("signName", "");
+    setPair("signMeaning", "");
+    renderCaptureSummary();
+    setState(cameraActive ? "ready" : "off");
+    notify("Ready for the next sign. Fill the details and start recording.", "success");
+}
+
+/* ================= CAPTURE SUMMARY, MOTION GRAPH, REPLAY ================= */
+function renderCaptureSummary() {
+    const n = capture.frames.length;
+    $("capFrames").textContent = n;
+    $("replaySlider").max = Math.max(0, n - 1);
+    $("replaySlider").value = 0;
+    $("replaySlider").disabled = n === 0;
+
+    if (!n) {
+        $("capDuration").textContent = "0s";
+        $("capFps").textContent = "0";
+        $("capHands").textContent = "–";
+        $("capMotion").textContent = "0";
+        $("capStatus").textContent = "Nothing recorded yet";
+        $("replayLabel").textContent = "Frame 0 / 0";
+        drawReplayFrame(-1);
+        drawMotionGraph();
+        syncButtons();
+        return;
+    }
+
+    const duration = capture.times[n - 1] - capture.times[0];
+    const fps = duration > 0 ? (n - 1) / (duration / 1000) : 0;
+    let left = 0, right = 0;
+    for (const f of capture.frames) { if (handPresent(f, LEFT_START)) left++; if (handPresent(f, RIGHT_START)) right++; }
+    const motions = capture.motion.slice(1);
+    const avg = motions.length ? motions.reduce((a, b) => a + b, 0) / motions.length : 0;
+
+    $("capDuration").textContent = `${(duration / 1000).toFixed(1)}s`;
+    $("capFps").textContent = fps.toFixed(1);
+    $("capHands").textContent = `${Math.round(left / n * 100)}/${Math.round(right / n * 100)}%`;
+    $("capMotion").textContent = avg.toFixed(2);
+    $("capStatus").textContent = capture.saved ? "Saved ✓" : `${n} frames captured`;
+    $("replayLabel").textContent = `Frame 1 / ${n}`;
+    drawReplayFrame(0);
+    drawMotionGraph();
+    syncButtons();
+}
+
+function drawMotionGraph() {
+    const c = $("motionCanvas"), g = c.getContext("2d");
+    const W = c.width, H = c.height;
+    g.clearRect(0, 0, W, H);
+    const m = capture.motion;
+    if (m.length < 2) return;
+    const max = Math.max(...m, 0.05);
+    const bw = W / m.length;
+    for (let i = 0; i < m.length; i++) {
+        const h = (m[i] / max) * (H - 10);
+        g.fillStyle = "rgba(0,229,160,.75)";
+        g.fillRect(i * bw, H - h - 2, Math.max(1, bw - 1), h);
+    }
+}
+
+function handPoints(f, start) {
+    let any = false;
+    const pts = [];
+    for (let i = 0; i < 21; i++) {
+        const x = f[start + i * 3], y = f[start + i * 3 + 1];
+        if (x !== 0 || y !== 0) any = true;
+        pts.push([x, y]);
+    }
+    return any ? pts : null;
+}
+
+function drawReplayFrame(index) {
+    const c = $("replayCanvas"), g = c.getContext("2d");
+    const W = c.width, H = c.height;
+    g.clearRect(0, 0, W, H);
+    g.fillStyle = "#030303";
+    g.fillRect(0, 0, W, H);
+
+    const f = capture.frames[index];
+    if (!f) {
+        g.fillStyle = "#8e8e93";
+        g.font = "600 18px Inter, sans-serif";
+        g.textAlign = "center";
+        g.fillText("Recorded frame movements will replay here", W / 2, H / 2);
+        return;
+    }
+
+    const unit = Math.min(W / 6.2, H / 4.6), cx = W / 2, cy = H * 0.30;
+    const P = (x, y) => [cx - x * unit, cy + y * unit];   // mirrored like the camera view
+
+    // upper body
+    if (typeof POSE_CONNECTIONS !== "undefined") {
+        g.lineWidth = 3;
+        g.strokeStyle = "rgba(255,255,255,.3)";
+        for (const [a, b] of POSE_CONNECTIONS) {
+            if (a > 24 || b > 24) continue;
+            if (f[a * 4 + 3] < 0.5 || f[b * 4 + 3] < 0.5) continue;
+            const [x1, y1] = P(f[a * 4], f[a * 4 + 1]);
+            const [x2, y2] = P(f[b * 4], f[b * 4 + 1]);
+            g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+        }
+    }
+
+    // wrist trails (path of the movement so far)
+    for (const [start, color] of [[LEFT_START, "0,229,160"], [RIGHT_START, "245,176,65"]]) {
+        const trail = [];
+        for (let i = 0; i <= index; i++) {
+            const pts = handPoints(capture.frames[i], start);
+            if (pts) trail.push(P(pts[0][0], pts[0][1]));
+        }
+        for (let i = 1; i < trail.length; i++) {
+            g.strokeStyle = `rgba(${color},${0.12 + 0.6 * (i / trail.length)})`;
+            g.lineWidth = 3;
+            g.beginPath(); g.moveTo(trail[i - 1][0], trail[i - 1][1]); g.lineTo(trail[i][0], trail[i][1]); g.stroke();
+        }
+    }
+
+    // hands
+    for (const [start, color] of [[LEFT_START, "#00e5a0"], [RIGHT_START, "#f5b041"]]) {
+        const pts = handPoints(f, start);
+        if (!pts) continue;
+        const px = pts.map(p => P(p[0], p[1]));
+        if (typeof HAND_CONNECTIONS !== "undefined") {
+            g.strokeStyle = color; g.lineWidth = 4;
+            for (const [a, b] of HAND_CONNECTIONS) {
+                g.beginPath(); g.moveTo(px[a][0], px[a][1]); g.lineTo(px[b][0], px[b][1]); g.stroke();
+            }
+        }
+        g.fillStyle = "#fff";
+        for (const p of px) { g.beginPath(); g.arc(p[0], p[1], 3.5, 0, Math.PI * 2); g.fill(); }
+    }
+
+    // progress marker on motion graph label
+    $("replayLabel").textContent = `Frame ${index + 1} / ${capture.frames.length}`;
+}
+
+function stopReplay() {
+    replay.running = false;
+    cancelAnimationFrame(replay.raf);
+    $("replayBtn").textContent = "▶ Replay Frames";
+}
+
+function startReplay() {
+    if (!capture.frames.length) return;
+    if (replay.running) { stopReplay(); return; }
+    replay.running = true;
+    replay.start = performance.now();
+    $("replayBtn").textContent = "⏸ Stop Replay";
+    stage.classList.contains("is-fullscreen") && exitFullscreen();
+    $("replayCanvas").scrollIntoView({ behavior: "smooth", block: "center" });
+
+    const t0 = capture.times[0];
+    const total = capture.times[capture.times.length - 1] - t0;
+    let idx = 0;
+
+    const tick = (now) => {
+        if (!replay.running) return;
+        const t = now - replay.start;
+        while (idx < capture.frames.length - 1 && capture.times[idx + 1] - t0 <= t) idx++;
+        drawReplayFrame(idx);
+        $("replaySlider").value = idx;
+        if (t >= total) { stopReplay(); return; }
+        replay.raf = requestAnimationFrame(tick);
+    };
+    replay.raf = requestAnimationFrame(tick);
+}
+
+$("replaySlider").addEventListener("input", (e) => {
+    stopReplay();
+    drawReplayFrame(Number(e.target.value));
+});
+
+/* ================= LIBRARY OVERVIEW ================= */
+async function loadLibraryStats() {
+    const list = $("needsList");
+    try {
+        const { response, data } = await fetchJSON(`${API}/library-stats`, {}, 15000);
+        if (!response.ok || data.success === false) throw new Error(data.error || "Unable to load library overview.");
+
+        $("libSigns").textContent = data.totals?.signs ?? 0;
+        $("libSamples").textContent = data.totals?.samples ?? 0;
+        $("libAvg").textContent = (data.totals?.avg_samples_per_sign ?? 0).toFixed(1);
+
+        const needs = data.needs_more_samples || [];
+        list.innerHTML = "";
+        if (!needs.length) { list.innerHTML = '<div class="empty">Every sign has enough samples 🎉</div>'; return; }
+        for (const item of needs.slice(0, 15)) {
+            const row = document.createElement("div");
+            row.className = "list-item";
+            const t = document.createElement("strong");
+            t.textContent = `${item.sign_name} · ${item.language}`;
+            const s = document.createElement("small");
+            s.textContent = `${item.sample_count} of ${data.recommended_samples} recommended samples`;
+            row.append(t, s);
+            list.appendChild(row);
+        }
+    } catch (error) {
+        list.innerHTML = `<div class="empty">${escapeHTML(error.message)}</div>`;
+    }
+}
+
+async function checkBackend() {
+    const dot = $("backendDot"), label = $("backendStatus");
+    try {
+        const { response, data } = await fetchJSON(`${API}/health`, {}, 10000);
+        if (!response.ok || data.success === false) throw new Error("Offline");
+        dot.classList.add("online");
+        label.textContent = "Backend + MongoDB Online";
+    } catch (_) {
+        dot.classList.remove("online");
+        label.textContent = "Backend Disconnected";
+    }
+}
+
+/* ================= EVENTS ================= */
+function recordClick(event) {
+    const mode = event.currentTarget.dataset.mode;
+    if (mode === "stop") stopRecording("manual");
+    else if (mode === "cancel") { if (countdownCancel) countdownCancel(); }
+    else startRecording();
+}
+
+$("startBtn").addEventListener("click", startCamera);
+$("stopBtn").addEventListener("click", stopCamera);
+$("recordBtn").addEventListener("click", recordClick);
+$("fsRecordBtn").addEventListener("click", recordClick);
+$("recheckBtn").addEventListener("click", () => { if (validateDetails()) runMatchCheck(); });
+$("fullscreenBtn").addEventListener("click", enterFullscreen);
+$("fsExitBtn").addEventListener("click", exitFullscreen);
+$("fsDetailsBtn").addEventListener("click", () => $("detailsSheet").classList.toggle("open"));
+$("fsDetailsDoneBtn").addEventListener("click", () => $("detailsSheet").classList.remove("open"));
+$("replayBtn").addEventListener("click", startReplay);
+$("refreshLibBtn").addEventListener("click", loadLibraryStats);
+$("clearLogBtn").addEventListener("click", () => { sessionLog = []; saveLog(); renderLog(); });
+$("specialistId").addEventListener("input", handleSpecialistInput);
+
+document.addEventListener("visibilitychange", () => {
+    if (document.hidden && state === "recording") stopRecording("manual");
+});
+window.addEventListener("beforeunload", stopCamera);
+
+/* ================= INIT ================= */
+loadSettings();
+renderLog();
+renderCaptureSummary();
+setState("off");
+checkBackend();
+loadLibraryStats();
+setInterval(checkBackend, 15000);
+</script>
+</body>
+</html>
