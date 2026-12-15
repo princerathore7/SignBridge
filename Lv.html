@@ -41,7 +41,7 @@ body {
     overflow-x: hidden;
 }
 
-button, select {
+button, select, textarea, input {
     font: inherit;
 }
 
@@ -50,9 +50,7 @@ button {
     cursor: pointer;
 }
 
-/* =========================================================
-   3-SECOND OPENING SCREEN (SPLASH)
-========================================================= */
+/* ================= SPLASH ================= */
 #splashScreen {
     position: fixed;
     inset: 0;
@@ -99,9 +97,7 @@ button {
     margin-bottom: 6px;
 }
 
-.splash-title span {
-    color: var(--accent);
-}
+.splash-title span { color: var(--accent); }
 
 .splash-sub {
     color: var(--muted);
@@ -129,9 +125,7 @@ button {
     100% { width: 100%; }
 }
 
-/* =========================================================
-   APP LAYOUT
-========================================================= */
+/* ================= APP LAYOUT ================= */
 .app {
     max-width: 1500px;
     margin: auto;
@@ -170,9 +164,7 @@ button {
     letter-spacing: -0.4px;
 }
 
-.logo span {
-    color: var(--accent);
-}
+.logo span { color: var(--accent); }
 
 .header p {
     color: var(--muted);
@@ -244,9 +236,7 @@ button {
     font-size: 11px;
 }
 
-/* =========================================================
-   CAMERA STAGE + FULLSCREEN CAPTION MODE
-========================================================= */
+/* ================= CAMERA STAGE + FULLSCREEN ================= */
 .camera-stage {
     position: relative;
     width: 100%;
@@ -267,9 +257,7 @@ button {
     transform: scaleX(-1);
 }
 
-.camera-stage canvas {
-    pointer-events: none;
-}
+.camera-stage canvas { pointer-events: none; }
 
 .placeholder {
     position: absolute;
@@ -294,18 +282,13 @@ button {
     margin-bottom: 4px;
 }
 
-.hidden {
-    display: none !important;
-}
+.hidden { display: none !important; }
 
-/* FULLSCREEN HUD OVERLAYS (Hidden in normal view, visible in Fullscreen) */
 .fs-top-hud,
-.fs-bottom-hud,
-.fs-exit-btn {
+.fs-bottom-hud {
     display: none;
 }
 
-/* When Fullscreen is Active (Native Fullscreen OR Mobile Simulated Fullscreen) */
 .camera-stage.is-fullscreen {
     position: fixed !important;
     inset: 0 !important;
@@ -407,6 +390,8 @@ button {
 
 .fs-controls-bar {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
     gap: 10px;
     pointer-events: auto;
 }
@@ -422,9 +407,16 @@ button {
     backdrop-filter: blur(8px);
 }
 
+.fs-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
 .fs-btn.active-rec {
     background: var(--red);
     border-color: var(--red);
+}
+
+.fs-btn.edit {
+    color: var(--gold);
+    border-color: rgba(245, 176, 65, 0.55);
 }
 
 .fs-btn.exit {
@@ -433,9 +425,7 @@ button {
     border-color: #ffffff;
 }
 
-/* =========================================================
-   CONTROLS & BUTTONS
-========================================================= */
+/* ================= CONTROLS ================= */
 .controls {
     display: flex;
     flex-wrap: wrap;
@@ -460,27 +450,14 @@ button {
     opacity: 0.92;
 }
 
-.primary {
-    background: var(--accent);
-    color: #000000;
-}
-
-.success {
-    background: #ffffff;
-    color: #000000;
-}
-
-.danger {
-    background: var(--red);
-    color: #ffffff;
-}
-
+.primary { background: var(--accent); color: #000000; }
+.success { background: #ffffff; color: #000000; }
+.danger { background: var(--red); color: #ffffff; }
 .secondary {
     background: var(--panel2);
     border: 1px solid var(--border-active);
     color: #ffffff;
 }
-
 .gold-btn {
     background: var(--gold-dim);
     border: 1px solid rgba(245, 176, 65, 0.45);
@@ -492,9 +469,7 @@ button {
     cursor: not-allowed;
 }
 
-/* =========================================================
-   DETECTION GRID & DEAF SIGN LOGOS BAR
-========================================================= */
+/* ================= DETECTION ================= */
 .detection-grid {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
@@ -510,9 +485,7 @@ button {
     border-radius: 10px;
 }
 
-.detection.priority {
-    border-color: rgba(0, 229, 160, 0.32);
-}
+.detection.priority { border-color: rgba(0, 229, 160, 0.32); }
 
 .detection strong {
     display: block;
@@ -526,9 +499,7 @@ button {
     font-weight: 600;
 }
 
-.detection span.detected {
-    color: var(--accent);
-}
+.detection span.detected { color: var(--accent); }
 
 .deaf-strip {
     display: grid;
@@ -547,25 +518,11 @@ button {
     text-align: center;
 }
 
-.deaf-badge .icon {
-    font-size: 20px;
-    margin-bottom: 3px;
-}
+.deaf-badge .icon { font-size: 20px; margin-bottom: 3px; }
+.deaf-badge .title { font-size: 10.5px; font-weight: 700; color: #e5e5ea; }
+.deaf-badge .sub { font-size: 9.5px; color: var(--muted); }
 
-.deaf-badge .title {
-    font-size: 10.5px;
-    font-weight: 700;
-    color: #e5e5ea;
-}
-
-.deaf-badge .sub {
-    font-size: 9.5px;
-    color: var(--muted);
-}
-
-/* =========================================================
-   RESULT BOX & SENTENCE BUILDER
-========================================================= */
+/* ================= RESULT + SENTENCE ================= */
 .result-box {
     background: var(--panel2);
     border: 1px solid var(--border);
@@ -649,9 +606,7 @@ button {
     margin-top: 12px;
 }
 
-/* =========================================================
-   SETTINGS, STATS & HISTORY
-========================================================= */
+/* ================= SETTINGS / HISTORY ================= */
 .form-label {
     display: block;
     color: #d1d1d6;
@@ -670,9 +625,7 @@ button {
     outline: none;
 }
 
-.select:focus {
-    border-color: var(--accent);
-}
+.select:focus { border-color: var(--accent); }
 
 .info {
     color: var(--muted);
@@ -744,70 +697,115 @@ button {
     gap: 9px;
 }
 
-.stats .history-item {
-    text-align: center;
+.stats .history-item { text-align: center; }
+.stats strong { font-size: 20px; color: var(--accent); }
+
+/* ================= EDIT MEANING MODAL ================= */
+.modal-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    background: rgba(0, 0, 0, 0.78);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
 }
 
-.stats strong {
-    font-size: 20px;
-    color: var(--accent);
+.modal-backdrop.open { display: flex; }
+
+.modal {
+    width: 100%;
+    max-width: 460px;
+    max-height: 92dvh;
+    overflow-y: auto;
+    background: var(--panel);
+    border: 1px solid var(--gold);
+    border-radius: 16px;
+    padding: 22px;
+    box-shadow: 0 12px 50px rgba(0, 0, 0, 0.8);
 }
 
-/* =========================================================
-   MOBILE RESPONSIVENESS
-========================================================= */
+.modal h3 {
+    font-size: 17px;
+    font-weight: 800;
+    color: var(--gold);
+    margin-bottom: 6px;
+}
+
+.modal-sub {
+    color: var(--muted);
+    font-size: 12px;
+    margin-bottom: 16px;
+    line-height: 1.5;
+}
+
+.modal-sub strong { color: #ffffff; }
+
+.modal label {
+    display: block;
+    color: #d1d1d6;
+    font-size: 12px;
+    font-weight: 600;
+    margin: 12px 0 7px;
+}
+
+.modal-old {
+    background: var(--panel2);
+    border: 1px dashed var(--border-active);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 13px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+}
+
+.modal textarea,
+.modal input {
+    width: 100%;
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 11px 12px;
+    color: #ffffff;
+    outline: none;
+}
+
+.modal textarea { min-height: 84px; resize: vertical; }
+.modal textarea:focus,
+.modal input:focus { border-color: var(--gold); }
+
+.modal-actions {
+    display: flex;
+    gap: 10px;
+    margin-top: 18px;
+}
+
+.modal-actions .btn { flex: 1; }
+
+/* ================= RESPONSIVE ================= */
 @media (max-width: 960px) {
-    .layout {
-        grid-template-columns: 1fr;
-    }
+    .layout { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 600px) {
-    .app {
-        padding: 14px;
-    }
-
-    .header {
-        flex-direction: column;
-        align-items: flex-start;
-    }
-
-    .camera-stage {
-        aspect-ratio: 4 / 3;
-    }
-
-    .detection-grid,
-    .deaf-strip {
-        grid-template-columns: repeat(2, 1fr);
-    }
-
-    .controls .btn {
-        flex: 1 1 45%;
-    }
-
-    .result-name {
-        font-size: 24px;
-    }
-
-    .result-meaning {
-        font-size: 18px;
-    }
-
-    .fs-meaning-text {
-        font-size: 19px;
-    }
-
-    .fs-caption-text {
-        font-size: 15px;
-    }
+    .app { padding: 14px; }
+    .header { flex-direction: column; align-items: flex-start; }
+    .camera-stage { aspect-ratio: 4 / 3; }
+    .detection-grid, .deaf-strip { grid-template-columns: repeat(2, 1fr); }
+    .controls .btn { flex: 1 1 45%; }
+    .result-name { font-size: 24px; }
+    .result-meaning { font-size: 18px; }
+    .fs-meaning-text { font-size: 19px; }
+    .fs-caption-text { font-size: 15px; }
 }
 </style>
 </head>
 <body>
 
-<!-- =========================================================
-     3-SECOND OPENING SPLASH SCREEN
-========================================================= -->
+<!-- ================= SPLASH ================= -->
 <div id="splashScreen">
     <div class="splash-logo-wrap">
         <svg width="50" height="50" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -825,9 +823,7 @@ button {
     </div>
 </div>
 
-<!-- =========================================================
-     MAIN APPLICATION
-========================================================= -->
+<!-- ================= MAIN APP ================= -->
 <div class="app">
 
     <header class="header">
@@ -855,7 +851,7 @@ button {
 
     <div class="layout">
 
-        <!-- LEFT COLUMN: CAMERA, RESULT & SENTENCE -->
+        <!-- LEFT COLUMN -->
         <section>
             <div class="card">
                 <div class="card-title">
@@ -863,12 +859,10 @@ button {
                     <small>Hand & Upper-Body Tracking</small>
                 </div>
 
-                <!-- CAMERA STAGE (Supports Fullscreen Caption Mode) -->
                 <div class="camera-stage" id="cameraStage">
                     <video id="inputVideo" autoplay muted playsinline></video>
                     <canvas id="outputCanvas"></canvas>
 
-                    <!-- FULLSCREEN TOP HUD: CURRENT DETECTED MEANING -->
                     <div class="fs-top-hud">
                         <div class="fs-meaning-pill">
                             <div class="fs-sign-tag" id="fsSignName">READY TO TRANSLATE</div>
@@ -876,7 +870,6 @@ button {
                         </div>
                     </div>
 
-                    <!-- FULLSCREEN BOTTOM HUD: LIVE CAPTION SENTENCE + CONTROLS -->
                     <div class="fs-bottom-hud">
                         <div class="fs-caption-box">
                             <div class="fs-caption-label">🤟 Live Caption / Possible Sentence</div>
@@ -884,12 +877,12 @@ button {
                         </div>
                         <div class="fs-controls-bar">
                             <button type="button" class="fs-btn" id="fsRecognizeBtn">▶ Start Recognition</button>
+                            <button type="button" class="fs-btn edit" id="fsEditBtn" disabled>✏ Edit Meaning</button>
                             <button type="button" class="fs-btn" id="fsClearBtn">Clear</button>
                             <button type="button" class="fs-btn exit" id="exitFullscreenBtn">✕ Exit Full Screen</button>
                         </div>
                     </div>
 
-                    <!-- PLACEHOLDER WHEN CAMERA IS OFF -->
                     <div class="placeholder" id="placeholder">
                         <div class="deaf-emblem-row">
                             <span>🤟</span>
@@ -900,9 +893,35 @@ button {
                         <strong>Camera is currently off</strong>
                         <span>Start camera to recognize hand gestures & translate sign language in real time.</span>
                     </div>
+
+                    <!-- EDIT MEANING MODAL (inside stage so it also works in native fullscreen) -->
+                    <div class="modal-backdrop" id="editModal" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
+                        <div class="modal">
+                            <h3 id="editModalTitle">✏️ Edit Meaning of this Gesture</h3>
+                            <p class="modal-sub">
+                                Gesture: <strong id="editSignName">—</strong><br>
+                                Agar yeh meaning galat train hui hai toh yahan sahi karein. Change is sign ke saare samples par apply hoga.
+                            </p>
+
+                            <label>Current (wrong) meaning</label>
+                            <div class="modal-old" id="editOldMeaning">—</div>
+
+                            <label for="editMeaningInput">Correct meaning *</label>
+                            <textarea id="editMeaningInput" maxlength="500" placeholder="Type the correct meaning..."></textarea>
+
+                            <label for="editSpecialistId">Specialist ID *</label>
+                            <input type="text" id="editSpecialistId" maxlength="100" placeholder="e.g. SPEC-ISL-101" autocomplete="off">
+
+                            <div id="editMessage" class="message"></div>
+
+                            <div class="modal-actions">
+                                <button type="button" class="btn secondary" id="editCancelBtn">Cancel</button>
+                                <button type="button" class="btn primary" id="editSaveBtn">💾 Save Meaning</button>
+                            </div>
+                        </div>
+                    </div>
                 </div>
 
-                <!-- CAMERA CONTROLS INCLUDING FULLSCREEN BUTTON -->
                 <div class="controls">
                     <button class="btn primary" id="startBtn">📷 Start Camera</button>
                     <button class="btn success" id="recognizeBtn" disabled>▶ Start Recognition</button>
@@ -910,7 +929,6 @@ button {
                     <button class="btn danger" id="stopBtn" disabled>⏹ Stop</button>
                 </div>
 
-                <!-- TRACKING INDICATORS -->
                 <div class="detection-grid">
                     <div class="detection priority">
                         <strong>LEFT HAND</strong>
@@ -930,7 +948,6 @@ button {
                     </div>
                 </div>
 
-                <!-- DEAF ACCESSIBILITY GESTURE GUIDE -->
                 <div class="deaf-strip">
                     <div class="deaf-badge">
                         <div class="icon">🧏</div>
@@ -959,7 +976,6 @@ button {
                 </p>
             </div>
 
-            <!-- RECOGNITION RESULT CARD -->
             <div class="card">
                 <div class="card-title">
                     <h2>Recognition Result</h2>
@@ -980,9 +996,15 @@ button {
                         </div>
                     </div>
                 </div>
+
+                <div class="controls">
+                    <button class="btn gold-btn" id="editMeaningBtn" disabled>✏️ Edit Meaning of this Gesture</button>
+                </div>
+                <p class="info">
+                    Galat meaning aa rahi hai? Recognition ke baad is button se is gesture ki meaning sahi karein.
+                </p>
             </div>
 
-            <!-- POSSIBLE SENTENCE CARD -->
             <div class="card">
                 <div class="card-title">
                     <h2>Possible Sentence (Live Captions)</h2>
@@ -994,12 +1016,12 @@ button {
                     <button class="btn secondary" id="clearSentenceBtn">🗑 Clear Sentence</button>
                 </div>
                 <p class="info">
-                    Sentence construction combines detected sign meanings into readable phrases.
+                    Each sign is added once per sentence and repeated words are removed automatically. Tap Clear to start a new sentence.
                 </p>
             </div>
         </section>
 
-        <!-- RIGHT COLUMN: SETTINGS, STATS & HISTORY -->
+        <!-- RIGHT COLUMN -->
         <section>
             <div class="card">
                 <div class="card-title">
@@ -1016,7 +1038,7 @@ button {
                     <option value="75">75% — Very strict</option>
                 </select>
                 <p class="info">
-                    A low threshold returns the closest candidate even at 1–2% similarity so you always see the nearest trained match.
+                    A low threshold returns the closest candidate even at 1–2% similarity. Only matches that pass the threshold are added to the sentence.
                 </p>
                 <br>
 
@@ -1076,7 +1098,7 @@ button {
 </div>
 
 <script>
-/* ================= 3-SECOND SPLASH SCREEN ================= */
+/* ================= SPLASH ================= */
 window.addEventListener("load", () => {
     setTimeout(() => {
         const splash = document.getElementById("splashScreen");
@@ -1089,8 +1111,13 @@ const API_BASE = "https://signbridge-o1cy.onrender.com";
 const API = `${API_BASE}/api/signspecialist`;
 const CAPTURE_INTERVAL = 150;
 const RECOGNITION_INTERVAL = 2500;
+const RECOGNITION_TIMEOUT = 15000;   // Render free tier can be slow / cold
+const HEALTH_TIMEOUT = 10000;
+const HAND_LOST_RESET_MS = 3000;     // drop stale frames when hands disappear
+const MAX_SENTENCE_ITEMS = 40;
 const STORAGE_KEY = "signbridge_live_recognition_v2";
-const SENTENCE_KEY = "signbridge_live_sentence_v2";
+const SENTENCE_KEY = "signbridge_live_sentence_v3";
+const SPECIALIST_KEY = "signbridge_specialist_id";
 const FACE_INDICES = [10, 33, 133, 144, 145, 152, 153, 154, 155, 159, 160, 161, 263, 362, 373, 374, 380, 381, 386, 387];
 
 /* ================= STATE ================= */
@@ -1102,12 +1129,9 @@ const cameraStage = document.getElementById("cameraStage");
 let holistic = null, stream = null, cameraActive = false, recognitionActive = false, processing = false, recognitionBusy = false;
 let frameBuffer = [], lastCapture = 0, lastRecognition = 0, requestCount = 0, matchCount = 0, lastMatchKey = "", lastAcceptedAt = 0;
 let savedReplies = loadJSON(STORAGE_KEY, []), sentenceItems = loadJSON(SENTENCE_KEY, []);
-let sentenceTimer = null;
-let sentenceRevision = 0;
-let sentenceFinalized = false;
-let sentenceProcessing = false;
-
-const SENTENCE_IDLE_TIME = 5000;
+let currentCandidate = null;   // last candidate shown (used by Edit Meaning)
+let editTarget = null;         // sign being edited
+let currentSentenceText = "";
 
 /* ================= HELPERS ================= */
 function loadJSON(key, fallback) {
@@ -1147,74 +1171,150 @@ function cleanText(value) {
     return String(value ?? "").replace(/\s+/g, " ").trim();
 }
 
-function renderSentence(){
+async function fetchJSON(url, options = {}, timeoutMs = 15000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        const response = await fetch(url, { ...options, signal: controller.signal });
+        let data = {};
+        try { data = await response.json(); } catch (_) { data = {}; }
+        return { response, data };
+    } catch (error) {
+        if (error.name === "AbortError") {
+            throw new Error("Server is taking too long to respond (it may be waking up). Please try again.");
+        }
+        throw new Error("Network error. Check your internet connection.");
+    } finally {
+        clearTimeout(timer);
+    }
+}
 
-    const parts = sentenceItems
-        .map(x => cleanText(x.meaning || x.name))
-        .filter(Boolean);
+/* ================= SENTENCE BUILDER: DEDUPE + GRAMMAR ================= */
+function normalizeText(value) {
+    return cleanText(value).toLowerCase().replace(/[^\p{L}\p{N}\s']/gu, "").replace(/\s+/g, " ").trim();
+}
 
-    let text = parts.join(" ");
+function normalizeWord(word) {
+    return String(word || "").toLowerCase().replace(/[^\p{L}\p{N}']/gu, "");
+}
 
-    text = text
-        .replace(/\s+([,.!?])/g, "$1")
-        .replace(/\s+/g, " ")
-        .trim();
+/* Removes repeated words ("hello hello") and repeated 2-3 word phrases ("how are you how are you"). */
+function removeDuplicateWords(text) {
+    const tokens = cleanText(text).split(" ").filter(Boolean);
+    const out = [];
 
-    if(text && !/[.!?]$/.test(text)){
-        text += ".";
+    for (const token of tokens) {
+        const prev = out[out.length - 1];
+        const a = normalizeWord(prev), b = normalizeWord(token);
+        if (prev && a && a === b) {
+            // keep the token carrying the punctuation
+            if (/[.!?,;:]$/.test(token)) out[out.length - 1] = token;
+            continue;
+        }
+        out.push(token);
     }
 
-    document.getElementById("sentenceOutput").textContent =
-        text || "Your detected sign meanings will build up here.";
+    let changed = true;
+    while (changed) {
+        changed = false;
+        for (let n = 3; n >= 2 && !changed; n--) {
+            for (let i = 0; i + 2 * n <= out.length; i++) {
+                let same = true;
+                for (let k = 0; k < n; k++) {
+                    const x = normalizeWord(out[i + k]);
+                    if (!x || x !== normalizeWord(out[i + n + k])) { same = false; break; }
+                }
+                if (same) {
+                    out.splice(i, n);   // drop the first copy, keep the later one (with its punctuation)
+                    changed = true;
+                    break;
+                }
+            }
+        }
+    }
+    return out.join(" ");
+}
 
+function polishGrammar(text) {
+    let t = cleanText(text);
+    if (!t) return "";
+
+    t = removeDuplicateWords(t);
+    t = t
+        .replace(/\s+([,.!?;:])/g, "$1")              // no space before punctuation
+        .replace(/,\s*([.!?])/g, "$1")                // ", ." -> "."
+        .replace(/([.!?,;:])\1+/g, "$1")              // "!!" / ".." -> single
+        .replace(/([.!?])[.!?]+/g, "$1")              // "?!" / ".?" -> first
+        .replace(/([,;:])(?=[^\s\d,.;:!?])/g, "$1 ")  // space after comma/semicolon
+        .replace(/([.!?])(?=[\p{L}])/gu, "$1 ")       // space after sentence end
+        .replace(/(^|\s)i(?=[\s,.!?']|$)/g, "$1I");   // standalone "i" -> "I"
+
+    t = t.replace(/(^|[.!?]\s+)(\p{L})/gu, (m, lead, ch) => lead + ch.toUpperCase());
+    t = cleanText(t);
+    if (t && !/[.!?।]$/.test(t)) t += ".";
+    return t;
+}
+
+function buildSentence(items) {
+    const parts = [];
+    const seen = new Set();
+
+    for (const item of items) {
+        const part = cleanText(item.meaning || item.name);
+        const key = normalizeText(part);
+        if (!part || !key || seen.has(key)) continue;   // same phrase never twice
+        seen.add(key);
+        parts.push(part);
+    }
+
+    let text = "";
+    parts.forEach((part, index) => {
+        const isLast = index === parts.length - 1;
+        // inner parts lose trailing . , ; : but keep ? and !
+        const piece = isLast ? part : part.replace(/[\s.,;:]+$/, "");
+        if (!text) {
+            text = piece;
+        } else {
+            const joiner = /[?!]$/.test(text) ? " " : ", ";
+            text += joiner + piece;
+        }
+    });
+
+    return polishGrammar(text);
+}
+
+function renderSentence() {
+    const built = buildSentence(sentenceItems);
+    currentSentenceText = built;
+    const display = built || "Your detected sign meanings will build up here.";
+    document.getElementById("sentenceOutput").textContent = display;
+    document.getElementById("fsSentenceText").textContent = display;
     saveJSON(SENTENCE_KEY, sentenceItems);
 }
 
+function addToSentence(sign) {
+    const name = cleanText(sign.sign_name || sign.name || sign.label);
+    const meaning = cleanText(sign.meaning || sign.translation || sign.text || name);
+    if (!meaning) return false;
 
-function addToSentence(sign){
+    const key = String(sign.sign_id || name || meaning).toLowerCase();
+    const meaningKey = normalizeText(meaning);
 
-    const name = cleanText(
-        sign.sign_name || sign.name || sign.label
+    // Already part of this sentence (same sign OR same words) -> skip.
+    const duplicate = sentenceItems.some(item =>
+        item.key === key || normalizeText(item.meaning) === meaningKey
     );
+    if (duplicate) return false;
 
-    const meaning = cleanText(
-        sign.meaning || sign.translation || sign.text || name
-    );
-
-    const key = String(
-        sign.sign_id || name || meaning
-    ).toLowerCase();
-
-    const previous = sentenceItems[sentenceItems.length - 1];
-
-    // Prevent duplicate consecutive signs.
-    if(previous && previous.key === key){
-        return;
+    sentenceItems.push({ key, signId: sign.sign_id || "", name, meaning, time: Date.now() });
+    if (sentenceItems.length > MAX_SENTENCE_ITEMS) {
+        sentenceItems = sentenceItems.slice(-MAX_SENTENCE_ITEMS);
     }
-
-    sentenceItems.push({
-
-        key,
-        name,
-        meaning,
-        time: Date.now()
-
-    });
-
-    if(sentenceItems.length > 40){
-        sentenceItems = sentenceItems.slice(-40);
-    }
-
-    sentenceFinalized = false;
-
-    sentenceRevision++;
-
     renderSentence();
-
-    resetSentenceTimer();
+    return true;
 }
 
-/* ================= FULLSCREEN MODE (MOBILE + DESKTOP) ================= */
+/* ================= FULLSCREEN MODE ================= */
 async function enterFullscreenMode() {
     if (!cameraActive) {
         await startCamera();
@@ -1223,127 +1323,9 @@ async function enterFullscreenMode() {
     document.body.style.overflow = "hidden";
 
     if (cameraStage.requestFullscreen) {
-        try {
-            await cameraStage.requestFullscreen();
-        } catch (_) {
-            // Fallback CSS fixed fullscreen already active for iOS Safari
-        }
+        try { await cameraStage.requestFullscreen(); } catch (_) {}
     } else if (cameraStage.webkitRequestFullscreen) {
-        try {
-            cameraStage.webkitRequestFullscreen();
-        } catch (_) {}
-    }
-}
-/* ==========================================
-   AUTOMATIC SENTENCE COMPLETION
-========================================== */
-
-function resetSentenceTimer(){
-
-    clearTimeout(sentenceTimer);
-
-    sentenceTimer = setTimeout(() => {
-
-        completeSentence();
-
-    }, SENTENCE_IDLE_TIME);
-}
-
-
-async function completeSentence(){
-
-    if(sentenceProcessing || !sentenceItems.length){
-        return;
-    }
-
-    const currentRevision = sentenceRevision;
-
-    const detectedText = sentenceItems
-        .map(item => cleanText(item.meaning || item.name))
-        .filter(Boolean)
-        .join(" ")
-        .trim();
-
-    if(!detectedText){
-        return;
-    }
-
-    sentenceProcessing = true;
-
-    const output = document.getElementById("sentenceOutput");
-
-    output.textContent = "Checking grammar and completing sentence...";
-
-    try{
-
-        const response = await fetch(
-            `${API}/complete-sentence`,
-            {
-                method: "POST",
-
-                headers: {
-                    "Content-Type": "application/json"
-                },
-
-                body: JSON.stringify({
-
-                    text: detectedText,
-
-                    language: "en-US"
-
-                })
-            }
-        );
-
-        const data = await response.json();
-
-        if(!response.ok || !data.success){
-            throw new Error(
-                data.error || "Grammar correction failed."
-            );
-        }
-
-        // If new signs arrived during the request,
-        // do not overwrite the latest sentence.
-        if(currentRevision !== sentenceRevision){
-            return;
-        }
-
-        output.textContent = data.corrected_sentence;
-
-        sentenceFinalized = true;
-
-        console.log(
-            "Grammar correction:",
-            data
-        );
-
-    }catch(error){
-
-        console.error(
-            "Sentence completion error:",
-            error
-        );
-
-        if(currentRevision === sentenceRevision){
-
-            output.textContent = detectedText;
-
-            showMessage(
-                "Grammar service unavailable. Showing detected words.",
-                "error"
-            );
-        }
-
-    }finally{
-
-        sentenceProcessing = false;
-
-        // A new sentence may have arrived while the
-        // previous request was being processed.
-        if(currentRevision !== sentenceRevision){
-            resetSentenceTimer();
-        }
+        try { cameraStage.webkitRequestFullscreen(); } catch (_) {}
     }
 }
 
@@ -1352,13 +1334,9 @@ async function exitFullscreenMode() {
     document.body.style.overflow = "";
 
     if (document.fullscreenElement) {
-        try {
-            await document.exitFullscreen();
-        } catch (_) {}
+        try { await document.exitFullscreen(); } catch (_) {}
     } else if (document.webkitFullscreenElement) {
-        try {
-            document.webkitExitFullscreen();
-        } catch (_) {}
+        try { document.webkitExitFullscreen(); } catch (_) {}
     }
 }
 
@@ -1373,6 +1351,10 @@ document.addEventListener("fullscreenchange", () => {
 function extractFeatures(results) {
     const pose = results.poseLandmarks;
     if (!pose || pose.length < 33) return null;
+
+    // Same rule as the training page: a frame is only useful when a hand is visible.
+    if (!results.leftHandLandmarks && !results.rightHandLandmarks) return null;
+
     const leftShoulder = pose[11], rightShoulder = pose[12];
     if (!leftShoulder || !rightShoulder) return null;
     const centerX = (leftShoulder.x + rightShoulder.x) / 2, centerY = (leftShoulder.y + rightShoulder.y) / 2;
@@ -1416,7 +1398,6 @@ function onResults(results) {
 
     ctx.clearRect(0, 0, width, height);
 
-    // Subtle upper-body movement lines
     if (results.poseLandmarks) {
         drawConnectors(ctx, results.poseLandmarks, POSE_CONNECTIONS, {
             color: "rgba(255, 255, 255, 0.28)",
@@ -1424,28 +1405,14 @@ function onResults(results) {
         });
     }
 
-    // Highlighted Left Hand Gesture Lines
     if (results.leftHandLandmarks) {
-        drawConnectors(ctx, results.leftHandLandmarks, HAND_CONNECTIONS, {
-            color: "#00e5a0",
-            lineWidth: 4
-        });
-        drawLandmarks(ctx, results.leftHandLandmarks, {
-            color: "#ffffff",
-            radius: 3.5
-        });
+        drawConnectors(ctx, results.leftHandLandmarks, HAND_CONNECTIONS, { color: "#00e5a0", lineWidth: 4 });
+        drawLandmarks(ctx, results.leftHandLandmarks, { color: "#ffffff", radius: 3.5 });
     }
 
-    // Highlighted Right Hand Gesture Lines
     if (results.rightHandLandmarks) {
-        drawConnectors(ctx, results.rightHandLandmarks, HAND_CONNECTIONS, {
-            color: "#f5b041",
-            lineWidth: 4
-        });
-        drawLandmarks(ctx, results.rightHandLandmarks, {
-            color: "#ffffff",
-            radius: 3.5
-        });
+        drawConnectors(ctx, results.rightHandLandmarks, HAND_CONNECTIONS, { color: "#f5b041", lineWidth: 4 });
+        drawLandmarks(ctx, results.rightHandLandmarks, { color: "#ffffff", radius: 3.5 });
     }
 
     updateDetection("faceStatus", !!results.faceLandmarks);
@@ -1457,6 +1424,8 @@ function onResults(results) {
     if (recognitionActive && now - lastCapture >= CAPTURE_INTERVAL) {
         const features = extractFeatures(results);
         if (features) {
+            // New gesture after hands were away for a while -> do not mix with old frames.
+            if (lastCapture && now - lastCapture > HAND_LOST_RESET_MS) frameBuffer = [];
             frameBuffer.push(features);
             const max = Number(document.getElementById("windowSize").value);
             if (frameBuffer.length > max) frameBuffer.shift();
@@ -1505,14 +1474,15 @@ async function startCamera() {
         processCamera();
     } catch (error) {
         console.error(error);
-        showMessage(error.message, "error");
+        const denied = error && (error.name === "NotAllowedError" || error.name === "PermissionDeniedError");
+        showMessage(denied ? "Camera permission was denied. Allow camera access and try again." : (error.message || "Unable to start camera."), "error");
         stopCamera();
     }
 }
 
 async function processCamera() {
     while (cameraActive) {
-        if (video.readyState >= 2 && !processing) {
+        if (video.readyState >= 2 && !processing && holistic) {
             processing = true;
             try {
                 await holistic.send({ image: video });
@@ -1536,7 +1506,7 @@ function stopCamera() {
     video.srcObject = null;
 
     if (holistic) {
-        holistic.close();
+        try { holistic.close(); } catch (_) {}
         holistic = null;
     }
 
@@ -1549,6 +1519,7 @@ function stopCamera() {
     document.getElementById("recognizeBtn").disabled = true;
     syncRecognitionButtons(false);
     document.getElementById("recognitionStatus").textContent = "Idle";
+    closeEditModal();
     exitFullscreenMode();
 }
 
@@ -1601,7 +1572,13 @@ function toggleRecognition() {
 async function recognitionLoop() {
     while (recognitionActive && cameraActive) {
         const needed = Number(document.getElementById("windowSize").value);
-        if (frameBuffer.length >= Math.min(10, needed) && !recognitionBusy && Date.now() - lastRecognition >= RECOGNITION_INTERVAL) {
+        const handsRecent = Date.now() - lastCapture < HAND_LOST_RESET_MS;
+        if (
+            handsRecent &&
+            frameBuffer.length >= Math.min(10, needed) &&
+            !recognitionBusy &&
+            Date.now() - lastRecognition >= RECOGNITION_INTERVAL
+        ) {
             await recognizeCurrentGesture();
         }
         await new Promise(r => setTimeout(r, 250));
@@ -1616,7 +1593,7 @@ async function recognizeCurrentGesture() {
     document.getElementById("requestCount").textContent = requestCount;
 
     try {
-        const response = await fetch(`${API}/recognize`, {
+        const { response, data: result } = await fetchJSON(`${API}/recognize`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -1624,9 +1601,10 @@ async function recognizeCurrentGesture() {
                 threshold: Number(document.getElementById("threshold").value),
                 language: document.getElementById("language").value
             })
-        });
-        const result = await response.json();
+        }, RECOGNITION_TIMEOUT);
+
         if (!response.ok || result.success === false) throw new Error(result.error || "Recognition request failed.");
+        showMessage("", "");
         handleRecognitionReply(result);
     } catch (error) {
         console.error(error);
@@ -1671,8 +1649,7 @@ function handleRecognitionReply(result) {
     const entry = {
         time: new Date().toISOString(),
         status: status || (isConfirmed ? "recognized" : hasCandidate ? "tentative" : "no_match"),
-        candidate: candidate,
-        raw: result
+        candidate: candidate
     };
     savedReplies.unshift(entry);
     if (savedReplies.length > 300) savedReplies = savedReplies.slice(0, 300);
@@ -1681,28 +1658,33 @@ function handleRecognitionReply(result) {
 
     if (hasCandidate) {
         displayCandidate(candidate, isConfirmed);
-        const key = String(candidate.sign_id || candidate.sign_name).toLowerCase();
-        const now = Date.now();
+
+        // Only confirmed signs go into the sentence (tentative guesses caused wrong / repeated words).
         if (isConfirmed) {
+            const key = String(candidate.sign_id || candidate.sign_name).toLowerCase();
+            const now = Date.now();
             if (key !== lastMatchKey || now - lastAcceptedAt > 5000) {
                 matchCount++;
                 document.getElementById("matchCount").textContent = matchCount;
-                lastMatchKey = key;
-                lastAcceptedAt = now;
-                addToSentence(candidate);
             }
-        } else if (key !== lastMatchKey) {
             lastMatchKey = key;
             lastAcceptedAt = now;
-            addToSentence(candidate);
+            addToSentence(candidate);   // internally ignores duplicates
         }
     } else {
         displayNoCandidate(result);
-        lastMatchKey = "";
     }
 }
 
+function setEditEnabled(enabled) {
+    document.getElementById("editMeaningBtn").disabled = !enabled;
+    document.getElementById("fsEditBtn").disabled = !enabled;
+}
+
 function displayCandidate(sign, confirmed) {
+    currentCandidate = sign;
+    setEditEnabled(!!sign.sign_id);
+
     const score = Math.max(0, Math.min(100, Number(sign.similarity) || 0));
     const meaningText = sign.meaning || sign.sign_name;
 
@@ -1716,12 +1698,14 @@ function displayCandidate(sign, confirmed) {
     document.getElementById("confidenceBar").style.width = `${score}%`;
     document.getElementById("recognitionStatus").textContent = confirmed ? "Gesture recognized ✓" : "Closest candidate";
 
-    // Sync Fullscreen Top HUD
     document.getElementById("fsSignName").textContent = `${sign.sign_name} · ${score}%`;
     document.getElementById("fsMeaningText").textContent = meaningText;
 }
 
 function displayNoCandidate(result) {
+    currentCandidate = null;
+    setEditEnabled(false);
+
     document.getElementById("resultLabel").textContent = "Recognition reply";
     document.getElementById("resultName").textContent = "No candidate available";
     document.getElementById("resultMeaning").textContent = "No trained sign could be compared.";
@@ -1734,7 +1718,110 @@ function displayNoCandidate(result) {
     document.getElementById("fsMeaningText").textContent = "Perform trained gesture...";
 }
 
-/* ================= PERSISTENT REPLY HISTORY ================= */
+/* ================= EDIT MEANING ================= */
+function setEditMessage(text, type) {
+    const box = document.getElementById("editMessage");
+    box.textContent = text || "";
+    box.className = text ? `message ${type}` : "message";
+}
+
+function openEditModal() {
+    if (!currentCandidate || !currentCandidate.sign_id) {
+        showMessage("No recognized gesture to edit yet. Run recognition first.", "error");
+        return;
+    }
+    editTarget = { ...currentCandidate };
+
+    document.getElementById("editSignName").textContent = editTarget.sign_name;
+    document.getElementById("editOldMeaning").textContent = editTarget.meaning || "(no meaning saved)";
+    document.getElementById("editMeaningInput").value = editTarget.meaning || "";
+    document.getElementById("editSpecialistId").value = localStorage.getItem(SPECIALIST_KEY) || "";
+    setEditMessage("", "");
+    document.getElementById("editSaveBtn").disabled = false;
+    document.getElementById("editSaveBtn").textContent = "💾 Save Meaning";
+    document.getElementById("editModal").classList.add("open");
+
+    setTimeout(() => {
+        const input = document.getElementById("editMeaningInput");
+        input.focus();
+        input.select();
+    }, 50);
+}
+
+function closeEditModal() {
+    document.getElementById("editModal").classList.remove("open");
+    editTarget = null;
+}
+
+async function submitMeaningEdit() {
+    if (!editTarget) return;
+
+    const meaning = cleanText(document.getElementById("editMeaningInput").value);
+    const specialistId = cleanText(document.getElementById("editSpecialistId").value);
+
+    if (!meaning) { setEditMessage("Please enter the correct meaning.", "error"); return; }
+    if (!specialistId) { setEditMessage("Specialist ID is required to edit a meaning.", "error"); return; }
+    if (normalizeText(meaning) === normalizeText(editTarget.meaning) && meaning === editTarget.meaning) {
+        setEditMessage("Meaning is unchanged.", "error");
+        return;
+    }
+
+    const saveBtn = document.getElementById("editSaveBtn");
+    saveBtn.disabled = true;
+    saveBtn.textContent = "Saving...";
+    setEditMessage("", "");
+
+    try {
+        const { response, data } = await fetchJSON(
+            `${API}/sign/${encodeURIComponent(editTarget.sign_id)}/meaning`,
+            {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ meaning, specialist_id: specialistId })
+            },
+            15000
+        );
+
+        if (!response.ok || data.success === false) {
+            throw new Error(data.error || "Unable to update meaning.");
+        }
+
+        localStorage.setItem(SPECIALIST_KEY, specialistId);
+        const savedMeaning = cleanText(data.meaning || meaning);
+        applyMeaningUpdate(editTarget.sign_id, savedMeaning);
+        showMessage(`Meaning of "${editTarget.sign_name}" updated successfully.`, "success");
+        closeEditModal();
+    } catch (error) {
+        console.error(error);
+        setEditMessage(error.message, "error");
+        saveBtn.disabled = false;
+        saveBtn.textContent = "💾 Save Meaning";
+    }
+}
+
+function applyMeaningUpdate(signId, newMeaning) {
+    // 1) History
+    savedReplies.forEach(entry => {
+        if (entry.candidate && entry.candidate.sign_id === signId) entry.candidate.meaning = newMeaning;
+    });
+    saveJSON(STORAGE_KEY, savedReplies);
+    renderHistory();
+
+    // 2) Sentence (rebuild so the corrected meaning replaces the wrong one)
+    sentenceItems.forEach(item => {
+        if (item.signId === signId || item.key === String(signId).toLowerCase()) item.meaning = newMeaning;
+    });
+    renderSentence();
+
+    // 3) Result card + fullscreen HUD
+    if (currentCandidate && currentCandidate.sign_id === signId) {
+        currentCandidate.meaning = newMeaning;
+        document.getElementById("resultMeaning").textContent = newMeaning;
+        document.getElementById("fsMeaningText").textContent = newMeaning;
+    }
+}
+
+/* ================= HISTORY ================= */
 function renderHistory() {
     const list = document.getElementById("historyList");
     list.innerHTML = "";
@@ -1758,9 +1845,12 @@ function renderHistory() {
 
 /* ================= ACTIONS & EVENTS ================= */
 document.getElementById("copySentenceBtn").addEventListener("click", async () => {
-    const text = document.getElementById("sentenceOutput").textContent;
+    if (!currentSentenceText) {
+        showMessage("There is no sentence to copy yet.", "error");
+        return;
+    }
     try {
-        await navigator.clipboard.writeText(text);
+        await navigator.clipboard.writeText(currentSentenceText);
         showMessage("Possible sentence copied.", "success");
     } catch (_) {
         showMessage("Clipboard access was blocked by the browser.", "error");
@@ -1769,27 +1859,12 @@ document.getElementById("copySentenceBtn").addEventListener("click", async () =>
 
 function clearSentenceAll() {
     sentenceItems = [];
+    lastMatchKey = "";
     saveJSON(SENTENCE_KEY, sentenceItems);
     renderSentence();
 }
 
-document.getElementById("clearSentenceBtn").addEventListener("click",()=>{
-
-    clearTimeout(sentenceTimer);
-
-    sentenceItems = [];
-
-    sentenceRevision++;
-
-    sentenceFinalized = false;
-
-    sentenceProcessing = false;
-
-    saveJSON(SENTENCE_KEY, sentenceItems);
-
-    renderSentence();
-
-});
+document.getElementById("clearSentenceBtn").addEventListener("click", clearSentenceAll);
 document.getElementById("fsClearBtn").addEventListener("click", clearSentenceAll);
 
 document.getElementById("clearHistoryBtn").addEventListener("click", () => {
@@ -1802,8 +1877,7 @@ document.getElementById("clearHistoryBtn").addEventListener("click", () => {
 async function checkBackend() {
     const dot = document.getElementById("backendDot"), label = document.getElementById("backendStatus");
     try {
-        const response = await fetch(`${API}/health`);
-        const data = await response.json();
+        const { response, data } = await fetchJSON(`${API}/health`, {}, HEALTH_TIMEOUT);
         if (!response.ok || data.success === false) throw new Error("Backend unavailable");
         dot.classList.add("online");
         label.textContent = "Backend Online";
@@ -1819,6 +1893,20 @@ document.getElementById("recognizeBtn").addEventListener("click", toggleRecognit
 document.getElementById("fsRecognizeBtn").addEventListener("click", toggleRecognition);
 document.getElementById("fullscreenBtn").addEventListener("click", enterFullscreenMode);
 document.getElementById("exitFullscreenBtn").addEventListener("click", exitFullscreenMode);
+
+document.getElementById("editMeaningBtn").addEventListener("click", openEditModal);
+document.getElementById("fsEditBtn").addEventListener("click", openEditModal);
+document.getElementById("editCancelBtn").addEventListener("click", closeEditModal);
+document.getElementById("editSaveBtn").addEventListener("click", submitMeaningEdit);
+document.getElementById("editModal").addEventListener("click", (event) => {
+    if (event.target.id === "editModal") closeEditModal();
+});
+document.addEventListener("keydown", (event) => {
+    const modalOpen = document.getElementById("editModal").classList.contains("open");
+    if (!modalOpen) return;
+    if (event.key === "Escape") closeEditModal();
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) submitMeaningEdit();
+});
 
 checkBackend();
 setInterval(checkBackend, 15000);

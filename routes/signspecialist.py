@@ -1,15 +1,11 @@
 from flask import Blueprint, request, jsonify, current_app
-from pymongo import MongoClient, ASCENDING
+from pymongo import MongoClient, ASCENDING, ReturnDocument
 from bson import ObjectId
 from datetime import datetime, timezone
 import math
 import os
 import time
-import json
-import urllib.parse
-import urllib.request
-import urllib.error
-import re
+
 
 # ============================================================
 # BLUEPRINT
@@ -20,18 +16,7 @@ signspecialist_bp = Blueprint(
     __name__,
     url_prefix="/api/signspecialist"
 )
-# ============================================================
-# GRAMMAR CORRECTION CONFIGURATION
-# ============================================================
 
-GRAMMAR_API_URL = os.getenv(
-    "GRAMMAR_API_URL",
-    "https://signbridge-o1cy.onrender.com/v2/check"
-)
-
-GRAMMAR_TIMEOUT = 12
-MAX_SENTENCE_LENGTH = 2000
-MAX_SENTENCE_WORDS = 80
 
 # ============================================================
 # MONGODB CONFIGURATION
@@ -57,37 +42,47 @@ history_collection = database["training_history"]
 # ============================================================
 # DATABASE INDEXES
 # ============================================================
+# Wrapped so a temporarily unreachable database does not crash the
+# whole app at boot (important on Render cold starts).
 
-signs_collection.create_index(
-    [("sign_name", ASCENDING), ("language", ASCENDING)]
-)
-signs_collection.create_index([("specialist_id", ASCENDING)])
-history_collection.create_index([("created_at", ASCENDING)])
+try:
+    signs_collection.create_index(
+        [("sign_name", ASCENDING), ("language", ASCENDING)]
+    )
+    signs_collection.create_index([("specialist_id", ASCENDING)])
+    history_collection.create_index([("created_at", ASCENDING)])
+except Exception as index_error:  # pragma: no cover
+    print(f"[signspecialist] Index creation skipped: {index_error}")
 
 
 # ============================================================
 # RECOGNITION / TRAINING CONFIGURATION
 # ============================================================
 
-# Default acceptance threshold. Frontend can send 50, 60, 75, or 80.
 DEFAULT_THRESHOLD = 55.0
 
 MAX_TRAINING_FRAMES = 300
 MAX_RECOGNITION_FRAMES = 300
 MAX_FEATURES_PER_FRAME = 1000
+MAX_MEANING_LENGTH = 500
 
-# Matching is performed on a compact, evenly sampled sequence.
 MATCH_FRAME_COUNT = 28
 DTW_BAND_WIDTH = 7
 
-# Leave a little time for Flask to serialize and return the response.
 RECOGNITION_BUDGET_SECONDS = 2.5
 MAX_SAMPLES_TO_COMPARE = 500
 
-# Similarity is a heuristic matching score, NOT a calibrated probability.
-# A scale of 5 gives useful separation for normalized landmark coordinates.
 SIMILARITY_DISTANCE_SCALE = 5.0
-MIN_TENTATIVE_SCORE = 0.0  # Always return the closest candidate, even at 1-2% similarity.
+MIN_TENTATIVE_SCORE = 0.0
+
+# Optional allow-list. Example (Render env var):
+#   ALLOWED_SPECIALIST_IDS=SPEC-ISL-101,SPEC-ISL-102
+# If it is NOT set, any non-empty Specialist ID is accepted (old behaviour).
+ALLOWED_SPECIALIST_IDS = {
+    item.strip().upper()
+    for item in os.getenv("ALLOWED_SPECIALIST_IDS", "").split(",")
+    if item.strip()
+}
 
 
 # ============================================================
@@ -101,6 +96,33 @@ def current_time():
 def serialize_document(document):
     document["_id"] = str(document["_id"])
     return document
+
+
+def is_authorized_specialist(specialist_id):
+    """True when no allow-list is configured, or the ID is in the allow-list."""
+    if not ALLOWED_SPECIALIST_IDS:
+        return True
+    return str(specialist_id).strip().upper() in ALLOWED_SPECIALIST_IDS
+
+
+def forbidden_response():
+    return jsonify({
+        "success": False,
+        "error": "This Specialist ID is not authorized."
+    }), 403
+
+
+def clean_meaning(value):
+    """Validates a meaning string and collapses extra whitespace."""
+    if not isinstance(value, str):
+        raise ValueError("Sign meaning is required.")
+
+    cleaned = " ".join(value.split())
+
+    if not cleaned:
+        raise ValueError("Sign meaning is required.")
+
+    return cleaned[:MAX_MEANING_LENGTH]
 
 
 def validate_sequence(frames, maximum_frames=300):
@@ -163,18 +185,17 @@ def validate_metadata(data):
     if not isinstance(sign_name, str) or not sign_name.strip():
         raise ValueError("Sign name is required.")
 
-    if not isinstance(meaning, str) or not meaning.strip():
-        raise ValueError("Sign meaning is required.")
+    meaning = clean_meaning(meaning)
 
     if not isinstance(specialist_id, str) or not specialist_id.strip():
         raise ValueError("Specialist ID is required.")
 
-    if not isinstance(language, str):
+    if not isinstance(language, str) or not language.strip():
         raise ValueError("Invalid language.")
 
     return {
-        "sign_name": sign_name.strip().upper()[:100],
-        "meaning": meaning.strip()[:500],
+        "sign_name": " ".join(sign_name.split()).upper()[:100],
+        "meaning": meaning,
         "specialist_id": specialist_id.strip()[:100],
         "language": language.strip().upper()[:30]
     }
@@ -187,7 +208,6 @@ def validate_metadata(data):
 def resample_sequence(sequence, target_count=MATCH_FRAME_COUNT):
     """
     Evenly samples a gesture sequence to a compact, fixed number of frames.
-    This reduces matching time while retaining the gesture's movement path.
     Landmark coordinates are NOT shifted or centered, so hand positioning
     remains part of the comparison.
     """
@@ -259,7 +279,6 @@ def dtw_distance(sequence_a, sequence_b, band_width=DTW_BAND_WIDTH):
         start_j = max(1, expected_j - band_width)
         end_j = min(m, expected_j + band_width)
 
-        # Always include the proportional diagonal point.
         start_j = min(start_j, max(1, i - band_width))
         end_j = max(end_j, min(m, i + band_width))
 
@@ -343,12 +362,15 @@ def train_sign():
             }), 400
 
         metadata = validate_metadata(data)
+
+        if not is_authorized_specialist(metadata["specialist_id"]):
+            return forbidden_response()
+
         frames = validate_sequence(
             data.get("frames"),
             MAX_TRAINING_FRAMES
         )
 
-        # Store original frames, not only compressed/resampled frames.
         sample = {
             "frames": frames,
             "frame_count": len(frames),
@@ -498,6 +520,97 @@ def get_sign(sign_id):
 
 
 # ============================================================
+# EDIT / CORRECT THE MEANING OF A TRAINED SIGN  (NEW)
+# ============================================================
+
+@signspecialist_bp.route("/sign/<sign_id>/meaning", methods=["PATCH", "PUT"])
+def update_sign_meaning(sign_id):
+    try:
+        if not ObjectId.is_valid(sign_id):
+            return jsonify({
+                "success": False,
+                "error": "Invalid sign ID."
+            }), 400
+
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
+            return jsonify({
+                "success": False,
+                "error": "Invalid JSON request."
+            }), 400
+
+        specialist_id = data.get("specialist_id")
+
+        if not isinstance(specialist_id, str) or not specialist_id.strip():
+            return jsonify({
+                "success": False,
+                "error": "Specialist ID is required."
+            }), 400
+
+        specialist_id = specialist_id.strip()[:100]
+
+        if not is_authorized_specialist(specialist_id):
+            return forbidden_response()
+
+        new_meaning = clean_meaning(data.get("meaning"))
+
+        # Atomically update and get the document as it was BEFORE the change.
+        previous = signs_collection.find_one_and_update(
+            {"_id": ObjectId(sign_id)},
+            {
+                "$set": {
+                    "meaning": new_meaning,
+                    "meaning_updated_by": specialist_id,
+                    "updated_at": current_time()
+                }
+            },
+            projection={"meaning": 1, "sign_name": 1, "language": 1},
+            return_document=ReturnDocument.BEFORE
+        )
+
+        if not previous:
+            return jsonify({
+                "success": False,
+                "error": "Sign not found."
+            }), 404
+
+        history_collection.insert_one({
+            "sign_id": sign_id,
+            "sign_name": previous.get("sign_name", ""),
+            "specialist_id": specialist_id,
+            "action": "meaning_edited",
+            "old_meaning": previous.get("meaning", ""),
+            "new_meaning": new_meaning,
+            "created_at": current_time()
+        })
+
+        return jsonify({
+            "success": True,
+            "message": "Meaning updated successfully.",
+            "sign_id": sign_id,
+            "sign_name": previous.get("sign_name", ""),
+            "language": previous.get("language", ""),
+            "old_meaning": previous.get("meaning", ""),
+            "meaning": new_meaning
+        }), 200
+
+    except ValueError as error:
+        return jsonify({
+            "success": False,
+            "error": str(error)
+        }), 400
+
+    except Exception:
+        current_app.logger.exception("Meaning update failed")
+
+        return jsonify({
+            "success": False,
+            "error": "Unable to update meaning."
+        }), 500
+
+
+# ============================================================
 # FAST LIVE GESTURE RECOGNITION
 # ============================================================
 
@@ -545,10 +658,8 @@ def recognize_sign():
                 "error": "Threshold must be between 0 and 100."
             }), 400
 
-        # Compact both the live gesture and each training sample.
         live_sequence = resample_sequence(frames)
 
-        # Projection prevents MongoDB from transferring unrelated fields.
         cursor = signs_collection.find(
             {
                 "language": language,
@@ -625,7 +736,6 @@ def recognize_sign():
                 "time_budget_reached": timed_out
             }), 200
 
-        # Sort best first and remove duplicate sign names from alternatives.
         best_matches.sort(
             key=lambda item: item["similarity"],
             reverse=True
@@ -659,8 +769,6 @@ def recognize_sign():
         elif tentative:
             status = "tentative"
             message = "Possible sign match. Treat this as a tentative result."
-            # Return a provisional meaning so the UI has useful output,
-            # but clearly mark it as uncertain.
             response_text = best_match["meaning"]
         else:
             status = "low_confidence"
@@ -700,241 +808,7 @@ def recognize_sign():
             "success": False,
             "error": "Recognition failed."
         }), 500
-# ============================================================
-# AI SENTENCE COMPLETION / GRAMMAR CORRECTION
-# ============================================================
 
-@signspecialist_bp.route(
-    "/complete-sentence",
-    methods=["POST"]
-)
-def complete_sentence():
-
-    try:
-
-        data = request.get_json(silent=True)
-
-        if not isinstance(data, dict):
-            return jsonify({
-                "success": False,
-                "error": "Invalid JSON request."
-            }), 400
-
-        # ----------------------------------------------------
-        # GET INPUT
-        # ----------------------------------------------------
-
-        text = data.get("text", "")
-
-        if not isinstance(text, str):
-            return jsonify({
-                "success": False,
-                "error": "Sentence must be text."
-            }), 400
-
-        text = re.sub(r"\s+", " ", text).strip()
-
-        if not text:
-            return jsonify({
-                "success": False,
-                "error": "No detected words provided."
-            }), 400
-
-        if len(text) > MAX_SENTENCE_LENGTH:
-            return jsonify({
-                "success": False,
-                "error": "Sentence is too long."
-            }), 400
-
-        if len(text.split()) > MAX_SENTENCE_WORDS:
-            return jsonify({
-                "success": False,
-                "error": "Too many words in one sentence."
-            }), 400
-
-        # ----------------------------------------------------
-        # LANGUAGE
-        # ----------------------------------------------------
-
-        language = data.get("language", "en-US")
-
-        if language not in ("en-US", "en-GB"):
-            language = "en-US"
-
-        # ----------------------------------------------------
-        # REMOVE CONSECUTIVE DUPLICATE WORDS
-        # ----------------------------------------------------
-
-        words = text.split()
-
-        cleaned_words = []
-
-        for word in words:
-
-            if cleaned_words:
-
-                previous = re.sub(
-                    r"[^\w']",
-                    "",
-                    cleaned_words[-1]
-                ).lower()
-
-                current = re.sub(
-                    r"[^\w']",
-                    "",
-                    word
-                ).lower()
-
-                if previous and current and previous == current:
-                    continue
-
-            cleaned_words.append(word)
-
-        original_text = " ".join(cleaned_words)
-
-        # ----------------------------------------------------
-        # CALL LANGUAGETOOL
-        # ----------------------------------------------------
-
-        payload = urllib.parse.urlencode({
-            "text": original_text,
-            "language": language
-        }).encode("utf-8")
-
-        req = urllib.request.Request(
-            GRAMMAR_API_URL,
-            data=payload,
-            headers={
-                "Content-Type": "application/x-www-form-urlencoded",
-                "Accept": "application/json"
-            },
-            method="POST"
-        )
-
-        with urllib.request.urlopen(
-            req,
-            timeout=GRAMMAR_TIMEOUT
-        ) as response:
-
-            result = json.loads(
-                response.read().decode("utf-8")
-            )
-
-        # ----------------------------------------------------
-        # APPLY SAFE SUGGESTIONS
-        # ----------------------------------------------------
-
-        corrected = original_text
-
-        matches = result.get("matches", [])
-
-        # Reverse order preserves original character offsets.
-        matches = sorted(
-            matches,
-            key=lambda item: item.get("offset", 0),
-            reverse=True
-        )
-
-        last_start = len(corrected) + 1
-
-        for match in matches:
-
-            offset = match.get("offset", 0)
-            length = match.get("length", 0)
-
-            replacements = match.get("replacements", [])
-
-            if not replacements:
-                continue
-
-            replacement = replacements[0].get("value")
-
-            if not isinstance(replacement, str):
-                continue
-
-            if offset < 0 or length < 0:
-                continue
-
-            end = offset + length
-
-            if end > len(corrected):
-                continue
-
-            # Avoid overlapping corrections.
-            if end > last_start:
-                continue
-
-            corrected = (
-                corrected[:offset]
-                + replacement
-                + corrected[end:]
-            )
-
-            last_start = offset
-
-        corrected = re.sub(
-            r"\s+([,.!?])",
-            r"\1",
-            corrected
-        )
-
-        corrected = re.sub(
-            r"\s+",
-            " ",
-            corrected
-        ).strip()
-
-        # Capitalize first character.
-        if corrected:
-            corrected = corrected[0].upper() + corrected[1:]
-
-        # Add sentence-ending punctuation.
-        if corrected and corrected[-1] not in ".!?":
-            corrected += "."
-
-        # ----------------------------------------------------
-        # RESPONSE
-        # ----------------------------------------------------
-
-        return jsonify({
-
-            "success": True,
-
-            "original_sentence": text,
-
-            "cleaned_sentence": original_text,
-
-            "corrected_sentence": corrected,
-
-            "corrections_found": len(matches),
-
-            "grammar_engine": "LanguageTool",
-
-            "language": language
-
-        }), 200
-
-    except urllib.error.URLError:
-
-        current_app.logger.exception(
-            "Grammar server connection failed"
-        )
-
-        return jsonify({
-            "success": False,
-            "error": "Grammar correction service is unavailable."
-        }), 503
-
-    except Exception:
-
-        current_app.logger.exception(
-            "Sentence correction failed"
-        )
-
-        return jsonify({
-            "success": False,
-            "error": "Unable to correct sentence."
-        }), 500
 
 # ============================================================
 # TRAINING HISTORY
@@ -976,8 +850,11 @@ def training_history():
 # ============================================================
 # DELETE TRAINED SIGN
 # ============================================================
+# Both URLs are accepted: /sign/<id> (original) and /signs/<id>
+# (the URL the SignSpecialist page calls), so delete works from both.
 
 @signspecialist_bp.route("/sign/<sign_id>", methods=["DELETE"])
+@signspecialist_bp.route("/signs/<sign_id>", methods=["DELETE"])
 def delete_sign(sign_id):
     try:
         if not ObjectId.is_valid(sign_id):
@@ -998,7 +875,15 @@ def delete_sign(sign_id):
                 "error": "Specialist ID is required."
             }), 400
 
-        sign = signs_collection.find_one({"_id": ObjectId(sign_id)})
+        specialist_id = specialist_id.strip()[:100]
+
+        if not is_authorized_specialist(specialist_id):
+            return forbidden_response()
+
+        sign = signs_collection.find_one(
+            {"_id": ObjectId(sign_id)},
+            {"sign_name": 1, "meaning": 1}
+        )
 
         if not sign:
             return jsonify({
@@ -1009,7 +894,8 @@ def delete_sign(sign_id):
         history_collection.insert_one({
             "sign_id": sign_id,
             "sign_name": sign.get("sign_name", ""),
-            "specialist_id": specialist_id.strip(),
+            "meaning": sign.get("meaning", ""),
+            "specialist_id": specialist_id,
             "action": "sign_deleted",
             "created_at": current_time()
         })
@@ -1028,6 +914,8 @@ def delete_sign(sign_id):
             "success": False,
             "error": "Unable to delete sign."
         }), 500
+
+
 # ============================================================
 # SPECIALIST TRAINING STATISTICS
 # ============================================================
@@ -1046,7 +934,19 @@ def specialist_training_stats():
 
         specialist_id = specialist_id.strip()
 
-        all_signs = list(signs_collection.find({}))
+        # Only fetch the lightweight fields needed for statistics.
+        all_signs = list(signs_collection.find(
+            {"samples.trainer_id": specialist_id},
+            {
+                "sign_name": 1,
+                "meaning": 1,
+                "language": 1,
+                "samples.trainer_id": 1,
+                "samples.frame_count": 1,
+                "samples.feature_count": 1,
+                "samples.created_at": 1
+            }
+        ))
 
         total_samples = 0
         total_frames = 0
@@ -1152,7 +1052,9 @@ def get_specialist_training_data():
 
         specialist_id = specialist_id.strip()
 
-        signs = list(signs_collection.find({}))
+        signs = list(signs_collection.find(
+            {"samples.trainer_id": specialist_id}
+        ))
 
         contributed_data = []
 
@@ -1167,23 +1069,23 @@ def get_specialist_training_data():
 
                 contributed_data.append({
 
-    "sign_id": str(sign["_id"]),
+                    "sign_id": str(sign["_id"]),
 
-    "sign_name": sign.get("sign_name", ""),
-    "meaning": sign.get("meaning", ""),
-    "language": sign.get("language", ""),
+                    "sign_name": sign.get("sign_name", ""),
+                    "meaning": sign.get("meaning", ""),
+                    "language": sign.get("language", ""),
 
-    "sample_index": index,
+                    "sample_index": index,
 
-    "frame_count": sample.get("frame_count", 0),
-    "feature_count": sample.get("feature_count", 0),
+                    "frame_count": sample.get("frame_count", 0),
+                    "feature_count": sample.get("feature_count", 0),
 
-    # Actual MediaPipe landmark vectors
-    "frames": sample.get("frames", []),
+                    # Actual MediaPipe landmark vectors
+                    "frames": sample.get("frames", []),
 
-    "created_at": sample.get("created_at")
+                    "created_at": sample.get("created_at")
 
-})
+                })
 
         return jsonify({
 
@@ -1234,7 +1136,12 @@ def delete_specialist_training_data():
 
         specialist_id = specialist_id.strip()
 
-        signs = list(signs_collection.find({}))
+        if not is_authorized_specialist(specialist_id):
+            return forbidden_response()
+
+        signs = list(signs_collection.find(
+            {"samples.trainer_id": specialist_id}
+        ))
 
         deleted_samples = 0
         deleted_frames = 0
@@ -1263,8 +1170,6 @@ def delete_specialist_training_data():
                 sample.get("frame_count", 0)
                 for sample in specialist_samples
             )
-
-            # Save deletion audit history
 
             history_collection.insert_one({
 
@@ -1299,8 +1204,6 @@ def delete_specialist_training_data():
 
             })
 
-            # Preserve other specialists' training data.
-
             if remaining_samples:
 
                 signs_collection.update_one(
@@ -1318,8 +1221,6 @@ def delete_specialist_training_data():
                 )
 
             else:
-
-                # Remove sign only when no training samples remain.
 
                 signs_collection.delete_one({
                     "_id": sign["_id"]
@@ -1355,7 +1256,9 @@ def delete_specialist_training_data():
             "success": False,
             "error": "Unable to delete specialist training data."
         }), 500
-    # ============================================================
+
+
+# ============================================================
 # ALL SPECIALISTS TRAINING ANALYTICS
 # ============================================================
 
@@ -1364,7 +1267,15 @@ def all_specialists_training_stats():
 
     try:
 
-        signs = list(signs_collection.find({}))
+        # Lightweight projection: no landmark frames are loaded.
+        signs = list(signs_collection.find(
+            {},
+            {
+                "samples.trainer_id": 1,
+                "samples.frame_count": 1,
+                "samples.feature_count": 1
+            }
+        ))
 
         specialists = {}
 
