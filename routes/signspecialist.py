@@ -413,15 +413,15 @@ def train_sign():
             "language": metadata["language"]
         })
 
-        if existing_sign and create_only:
+        # Trainer Engine: create_only prevents accidental sample addition.
+        if existing_sign and data.get("create_only") is True:
             return jsonify({
                 "success": False,
-                "error": (
-                    "A sign named " + metadata["sign_name"] + " already exists in "
-                    + metadata["language"] + ". Please choose a different name."
-                )
+                "existing_sign_id": str(existing_sign["_id"]),
+                "existing_sign_name": existing_sign.get("sign_name", ""),
+                "existing_meaning": existing_sign.get("meaning", ""),
+                "error": "A sign with this name already exists."
             }), 409
-
         if existing_sign:
             signs_collection.update_one(
                 {"_id": existing_sign["_id"]},

@@ -500,441 +500,68 @@ def get_sign(sign_id):
 # ============================================================
 # FAST LIVE GESTURE RECOGNITION
 # ============================================================
-
 @signspecialist_bp.route("/recognize", methods=["POST"])
 def recognize_sign():
     started_at = time.monotonic()
-    deadline = started_at + RECOGNITION_BUDGET_SECONDS
-
     try:
         data = request.get_json(silent=True)
-
         if not isinstance(data, dict):
-            return jsonify({
-                "success": False,
-                "error": "Invalid JSON request."
-            }), 400
+            return jsonify({"success": False, "error": "Invalid JSON request."}), 400
 
-        frames = validate_sequence(
-            data.get("frames"),
-            MAX_RECOGNITION_FRAMES
-        )
+        frames = validate_sequence(data.get("frames"), MAX_RECOGNITION_FRAMES)
 
         language = data.get("language", "ISL")
         if not isinstance(language, str) or not language.strip():
-            return jsonify({
-                "success": False,
-                "error": "Invalid language."
-            }), 400
-
+            return jsonify({"success": False, "error": "Invalid language."}), 400
         language = language.strip().upper()
 
-        threshold = data.get("threshold", DEFAULT_THRESHOLD)
-
         try:
-            threshold = float(threshold)
+            threshold = float(data.get("threshold", DEFAULT_THRESHOLD))
         except (TypeError, ValueError):
-            return jsonify({
-                "success": False,
-                "error": "Invalid threshold."
-            }), 400
-
+            return jsonify({"success": False, "error": "Invalid threshold."}), 400
         if not 0 <= threshold <= 100:
-            return jsonify({
-                "success": False,
-                "error": "Threshold must be between 0 and 100."
-            }), 400
+            return jsonify({"success": False,
+                            "error": "Threshold must be between 0 and 100."}), 400
 
-        # Compact both the live gesture and each training sample.
-        live_sequence = resample_sequence(frames)
+        live = sign_matcher.prepare(frames)
+        if live is None:
+            return jsonify({"success": False,
+                            "error": "Hand landmarks not found in frames."}), 400
 
-        # Projection prevents MongoDB from transferring unrelated fields.
-        cursor = signs_collection.find(
-            {
-                "language": language,
-                "samples": {"$exists": True, "$ne": []}
-            },
-            {
-                "sign_name": 1,
-                "meaning": 1,
-                "samples.frames": 1,
-                "samples.frame_count": 1
-            }
-        ).max_time_ms(1800)
+        library = sign_matcher.get_library(signs_collection, language)
+        ranked = sign_matcher.rank(live, library)
+        accepted = sign_matcher.is_confident(ranked, threshold)
 
-        best_matches = []
-        compared_samples = 0
-        timed_out = False
-
-        for sign in cursor:
-            if time.monotonic() >= deadline:
-                timed_out = True
-                break
-
-            for sample in sign.get("samples", []):
-                if time.monotonic() >= deadline:
-                    timed_out = True
-                    break
-
-                reference_frames = sample.get("frames", [])
-
-                if not reference_frames:
-                    continue
-
-                if len(reference_frames[0]) != len(live_sequence[0]):
-                    continue
-
-                reference_sequence = resample_sequence(reference_frames)
-
-                distance = dtw_distance(
-                    live_sequence,
-                    reference_sequence
-                )
-
-                similarity = calculate_similarity(distance)
-
-                best_matches.append({
-                    "sign_id": str(sign["_id"]),
-                    "sign_name": sign.get("sign_name", "UNKNOWN"),
-                    "meaning": sign.get("meaning", ""),
-                    "similarity": similarity,
-                    "distance": round(distance, 6)
-                })
-
-                compared_samples += 1
-
-                if compared_samples >= MAX_SAMPLES_TO_COMPARE:
-                    timed_out = True
-                    break
-
-            if timed_out:
-                break
-
-        elapsed_ms = round((time.monotonic() - started_at) * 1000, 2)
-
-        if not best_matches:
-            return jsonify({
-                "success": True,
-                "recognized": False,
-                "status": "no_match",
-                "message": "No compatible trained sign found.",
-                "response": None,
-                "threshold": threshold,
-                "compared_samples": compared_samples,
-                "processing_time_ms": elapsed_ms,
-                "time_budget_reached": timed_out
-            }), 200
-
-        # Sort best first and remove duplicate sign names from alternatives.
-        best_matches.sort(
-            key=lambda item: item["similarity"],
-            reverse=True
-        )
-
-        unique_matches = []
-        seen_signs = set()
-
-        for match in best_matches:
-            key = match["sign_id"]
-            if key in seen_signs:
-                continue
-
-            seen_signs.add(key)
-            unique_matches.append(match)
-
-            if len(unique_matches) == 3:
-                break
-
-        best_match = unique_matches[0]
-        accepted = best_match["similarity"] >= threshold
-        tentative = (
-            not accepted
-            and best_match["similarity"] >= MIN_TENTATIVE_SCORE
-        )
-
-        if accepted:
-            status = "recognized"
-            message = "Sign recognized."
-            response_text = best_match["meaning"]
-        elif tentative:
-            status = "tentative"
-            message = "Possible sign match. Treat this as a tentative result."
-            # Return a provisional meaning so the UI has useful output,
-            # but clearly mark it as uncertain.
-            response_text = best_match["meaning"]
-        else:
-            status = "low_confidence"
-            message = "A possible candidate was found, but confidence is low."
-            response_text = None
+        matches = [{
+            "sign_id": sign["sign_id"],
+            "sign_name": sign["sign_name"],
+            "meaning": sign["meaning"],
+            "similarity": sign_matcher.similarity(d),
+            "distance": round(d, 4),
+        } for d, sign in ranked[:3]]
+        best = matches[0] if accepted else None
 
         return jsonify({
             "success": True,
             "recognized": accepted,
-            "tentative": tentative,
-            "status": status,
-            "message": message,
-            "sign": best_match if accepted else None,
-            "best_candidate": best_match,
-            "alternatives": unique_matches[1:],
-            "response": response_text,
+            "tentative": False,
+            "status": "recognized" if accepted else "no_match",
+            "message": "Sign recognized." if accepted
+                       else "Sign clear nahi hai, dobara dikhayein.",
+            "sign": best,
+            "best_candidate": best,   # galat guess UI par nahi jayega
+            "alternatives": matches[1:] if accepted else [],
+            "response": best["meaning"] if best else None,
             "threshold": threshold,
-            "compared_samples": compared_samples,
-            "processing_time_ms": elapsed_ms,
-            "time_budget_reached": timed_out,
-            "score_note": (
-                "Similarity is a heuristic landmark-sequence score, "
-                "not a statistically calibrated probability."
-            )
+            "compared_samples": sum(len(s["samples"]) for s in library),
+            "processing_time_ms": round((time.monotonic() - started_at) * 1000, 2),
         }), 200
 
     except ValueError as error:
-        return jsonify({
-            "success": False,
-            "error": str(error)
-        }), 400
-
+        return jsonify({"success": False, "error": str(error)}), 400
     except Exception:
         current_app.logger.exception("Sign recognition failed")
-
-        return jsonify({
-            "success": False,
-            "error": "Recognition failed."
-        }), 500
-# ============================================================
-# AI SENTENCE COMPLETION / GRAMMAR CORRECTION
-# ============================================================
-
-@signspecialist_bp.route(
-    "/complete-sentence",
-    methods=["POST"]
-)
-def complete_sentence():
-
-    try:
-
-        data = request.get_json(silent=True)
-
-        if not isinstance(data, dict):
-            return jsonify({
-                "success": False,
-                "error": "Invalid JSON request."
-            }), 400
-
-        # ----------------------------------------------------
-        # GET INPUT
-        # ----------------------------------------------------
-
-        text = data.get("text", "")
-
-        if not isinstance(text, str):
-            return jsonify({
-                "success": False,
-                "error": "Sentence must be text."
-            }), 400
-
-        text = re.sub(r"\s+", " ", text).strip()
-
-        if not text:
-            return jsonify({
-                "success": False,
-                "error": "No detected words provided."
-            }), 400
-
-        if len(text) > MAX_SENTENCE_LENGTH:
-            return jsonify({
-                "success": False,
-                "error": "Sentence is too long."
-            }), 400
-
-        if len(text.split()) > MAX_SENTENCE_WORDS:
-            return jsonify({
-                "success": False,
-                "error": "Too many words in one sentence."
-            }), 400
-
-        # ----------------------------------------------------
-        # LANGUAGE
-        # ----------------------------------------------------
-
-        language = data.get("language", "en-US")
-
-        if language not in ("en-US", "en-GB"):
-            language = "en-US"
-
-        # ----------------------------------------------------
-        # REMOVE CONSECUTIVE DUPLICATE WORDS
-        # ----------------------------------------------------
-
-        words = text.split()
-
-        cleaned_words = []
-
-        for word in words:
-
-            if cleaned_words:
-
-                previous = re.sub(
-                    r"[^\w']",
-                    "",
-                    cleaned_words[-1]
-                ).lower()
-
-                current = re.sub(
-                    r"[^\w']",
-                    "",
-                    word
-                ).lower()
-
-                if previous and current and previous == current:
-                    continue
-
-            cleaned_words.append(word)
-
-        original_text = " ".join(cleaned_words)
-
-        # ----------------------------------------------------
-        # CALL LANGUAGETOOL
-        # ----------------------------------------------------
-
-        payload = urllib.parse.urlencode({
-            "text": original_text,
-            "language": language
-        }).encode("utf-8")
-
-        req = urllib.request.Request(
-            GRAMMAR_API_URL,
-            data=payload,
-            headers={
-                "Content-Type": "application/x-www-form-urlencoded",
-                "Accept": "application/json"
-            },
-            method="POST"
-        )
-
-        with urllib.request.urlopen(
-            req,
-            timeout=GRAMMAR_TIMEOUT
-        ) as response:
-
-            result = json.loads(
-                response.read().decode("utf-8")
-            )
-
-        # ----------------------------------------------------
-        # APPLY SAFE SUGGESTIONS
-        # ----------------------------------------------------
-
-        corrected = original_text
-
-        matches = result.get("matches", [])
-
-        # Reverse order preserves original character offsets.
-        matches = sorted(
-            matches,
-            key=lambda item: item.get("offset", 0),
-            reverse=True
-        )
-
-        last_start = len(corrected) + 1
-
-        for match in matches:
-
-            offset = match.get("offset", 0)
-            length = match.get("length", 0)
-
-            replacements = match.get("replacements", [])
-
-            if not replacements:
-                continue
-
-            replacement = replacements[0].get("value")
-
-            if not isinstance(replacement, str):
-                continue
-
-            if offset < 0 or length < 0:
-                continue
-
-            end = offset + length
-
-            if end > len(corrected):
-                continue
-
-            # Avoid overlapping corrections.
-            if end > last_start:
-                continue
-
-            corrected = (
-                corrected[:offset]
-                + replacement
-                + corrected[end:]
-            )
-
-            last_start = offset
-
-        corrected = re.sub(
-            r"\s+([,.!?])",
-            r"\1",
-            corrected
-        )
-
-        corrected = re.sub(
-            r"\s+",
-            " ",
-            corrected
-        ).strip()
-
-        # Capitalize first character.
-        if corrected:
-            corrected = corrected[0].upper() + corrected[1:]
-
-        # Add sentence-ending punctuation.
-        if corrected and corrected[-1] not in ".!?":
-            corrected += "."
-
-        # ----------------------------------------------------
-        # RESPONSE
-        # ----------------------------------------------------
-
-        return jsonify({
-
-            "success": True,
-
-            "original_sentence": text,
-
-            "cleaned_sentence": original_text,
-
-            "corrected_sentence": corrected,
-
-            "corrections_found": len(matches),
-
-            "grammar_engine": "LanguageTool",
-
-            "language": language
-
-        }), 200
-
-    except urllib.error.URLError:
-
-        current_app.logger.exception(
-            "Grammar server connection failed"
-        )
-
-        return jsonify({
-            "success": False,
-            "error": "Grammar correction service is unavailable."
-        }), 503
-
-    except Exception:
-
-        current_app.logger.exception(
-            "Sentence correction failed"
-        )
-
-        return jsonify({
-            "success": False,
-            "error": "Unable to correct sentence."
-        }), 500
+        return jsonify({"success": False, "error": "Recognition failed."}), 500
 
 # ============================================================
 # TRAINING HISTORY
