@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import math
 import os
 import time
+import threading
 
 
 # ============================================================
@@ -66,11 +67,21 @@ MAX_RECOGNITION_FRAMES = 300
 MAX_FEATURES_PER_FRAME = 1000
 MAX_MEANING_LENGTH = 500
 
+# Where a training sample came from (shown in statistics / history).
+ALLOWED_SOURCES = {"specialist_studio", "live_correction"}
+
 MATCH_FRAME_COUNT = 28
 DTW_BAND_WIDTH = 7
 
-RECOGNITION_BUDGET_SECONDS = 2.5
+RECOGNITION_BUDGET_SECONDS = 1.8
 MAX_SAMPLES_TO_COMPARE = 500
+# Recognition cache: DB samples are loaded once and reused by requests.
+RECOGNITION_CACHE_TTL_SECONDS = 15.0
+COARSE_FRAME_COUNT = 8
+COARSE_FEATURE_STRIDE = 4
+FULL_DTW_TOP_CANDIDATES = 40
+_cache_lock = threading.RLock()
+_recognition_cache = {"loaded_at": 0.0, "language": None, "samples": []}
 
 SIMILARITY_DISTANCE_SCALE = 5.0
 MIN_TENTATIVE_SCORE = 0.0
@@ -319,6 +330,89 @@ def calculate_similarity(distance):
 
 
 # ============================================================
+# IN-MEMORY RECOGNITION CACHE + TWO-STAGE MATCHING
+# ============================================================
+
+def invalidate_recognition_cache():
+    """Force the next recognition request to reload trained samples."""
+    with _cache_lock:
+        _recognition_cache["loaded_at"] = 0.0
+        _recognition_cache["samples"] = []
+        _recognition_cache["language"] = None
+
+
+def _compact_frame(frame, stride=COARSE_FEATURE_STRIDE):
+    # Keep a representative subset for inexpensive candidate ranking.
+    return frame[::stride]
+
+
+def _coarse_sequence(sequence, target_count=COARSE_FRAME_COUNT):
+    sampled = resample_sequence(sequence, target_count)
+    return [_compact_frame(frame) for frame in sampled]
+
+
+def _load_language_samples(language):
+    now = time.monotonic()
+    with _cache_lock:
+        fresh = (
+            _recognition_cache["language"] == language
+            and _recognition_cache["samples"]
+            and now - _recognition_cache["loaded_at"] < RECOGNITION_CACHE_TTL_SECONDS
+        )
+        if fresh:
+            return _recognition_cache["samples"]
+
+        cursor = signs_collection.find(
+            {"language": language, "samples": {"$exists": True, "$ne": []}},
+            {"sign_name": 1, "meaning": 1, "language": 1, "samples.frames": 1}
+        )
+        cached = []
+        for sign in cursor:
+            sign_id = str(sign["_id"])
+            for sample in sign.get("samples", []):
+                frames = sample.get("frames") or []
+                if len(frames) < 5 or not frames[0]:
+                    continue
+                try:
+                    # Stored values are already validated at training time.
+                    reference = resample_sequence(frames)
+                    if not reference or len(reference[0]) != len(reference[-1]):
+                        continue
+                    cached.append({
+                        "sign_id": sign_id,
+                        "sign_name": sign.get("sign_name", "UNKNOWN"),
+                        "meaning": sign.get("meaning") or sign.get("sign_name", ""),
+                        "reference": reference,
+                        "coarse": _coarse_sequence(reference)
+                    })
+                except (TypeError, ValueError, IndexError):
+                    continue
+
+        _recognition_cache["language"] = language
+        _recognition_cache["samples"] = cached
+        _recognition_cache["loaded_at"] = time.monotonic()
+        return cached
+
+
+def _coarse_distance(sequence_a, sequence_b):
+    """Fast aligned distance over 8 frames and every fourth feature."""
+    if not sequence_a or not sequence_b:
+        return float("inf")
+    count = min(len(sequence_a), len(sequence_b))
+    distances = []
+    for i in range(count):
+        a, b = sequence_a[i], sequence_b[i]
+        if len(a) != len(b) or not a:
+            return float("inf")
+        total = 0.0
+        for av, bv in zip(a, b):
+            delta = av - bv
+            total += delta * delta
+        distances.append(math.sqrt(total / len(a)))
+    return sum(distances) / len(distances)
+
+
+# ============================================================
 # HEALTH CHECK
 # ============================================================
 
@@ -371,19 +465,54 @@ def train_sign():
             MAX_TRAINING_FRAMES
         )
 
+        # "create_only" is used by the live page's "Create New Sign" button:
+        # it must never silently overwrite an existing sign's meaning.
+        create_only = data.get("create_only") is True
+
+        source = data.get("source")
+        if source not in ALLOWED_SOURCES:
+            source = "specialist_studio"
+
+        corrected_from_id = data.get("corrected_from_sign_id")
+        corrected_from_name = data.get("corrected_from_sign_name")
+        corrected_from_id = (
+            corrected_from_id.strip()[:100]
+            if isinstance(corrected_from_id, str) else ""
+        )
+        corrected_from_name = (
+            corrected_from_name.strip()[:100]
+            if isinstance(corrected_from_name, str) else ""
+        )
+
         sample = {
             "frames": frames,
             "frame_count": len(frames),
             "feature_count": len(frames[0]),
             "trainer_id": metadata["specialist_id"],
+            "source": source,
             "created_at": current_time()
         }
+
+        if corrected_from_id or corrected_from_name:
+            sample["corrected_from"] = {
+                "sign_id": corrected_from_id,
+                "sign_name": corrected_from_name
+            }
 
         existing_sign = signs_collection.find_one({
             "sign_name": metadata["sign_name"],
             "language": metadata["language"]
         })
 
+        # Trainer Engine: create_only prevents accidental sample addition.
+        if existing_sign and data.get("create_only") is True:
+            return jsonify({
+                "success": False,
+                "existing_sign_id": str(existing_sign["_id"]),
+                "existing_sign_name": existing_sign.get("sign_name", ""),
+                "existing_meaning": existing_sign.get("meaning", ""),
+                "error": "A sign with this name already exists."
+            }), 409
         if existing_sign:
             signs_collection.update_one(
                 {"_id": existing_sign["_id"]},
@@ -421,9 +550,14 @@ def train_sign():
             "meaning": metadata["meaning"],
             "specialist_id": metadata["specialist_id"],
             "action": action,
+            "source": source,
+            "corrected_from_sign_id": corrected_from_id,
+            "corrected_from_sign_name": corrected_from_name,
             "frame_count": len(frames),
             "created_at": current_time()
         })
+
+        invalidate_recognition_cache()
 
         return jsonify({
             "success": True,
@@ -433,6 +567,8 @@ def train_sign():
             "meaning": metadata["meaning"],
             "total_frames": len(frames),
             "total_samples": total_samples,
+            "language": metadata["language"],
+            "source": source,
             "action": action
         }), 201
 
@@ -575,6 +711,8 @@ def update_sign_meaning(sign_id):
                 "error": "Sign not found."
             }), 404
 
+        invalidate_recognition_cache()
+
         history_collection.insert_one({
             "sign_id": sign_id,
             "sign_name": previous.get("sign_name", ""),
@@ -617,111 +755,71 @@ def update_sign_meaning(sign_id):
 @signspecialist_bp.route("/recognize", methods=["POST"])
 def recognize_sign():
     started_at = time.monotonic()
-    deadline = started_at + RECOGNITION_BUDGET_SECONDS
 
     try:
         data = request.get_json(silent=True)
-
         if not isinstance(data, dict):
-            return jsonify({
-                "success": False,
-                "error": "Invalid JSON request."
-            }), 400
+            return jsonify({"success": False, "error": "Invalid JSON request."}), 400
 
-        frames = validate_sequence(
-            data.get("frames"),
-            MAX_RECOGNITION_FRAMES
-        )
-
+        frames = validate_sequence(data.get("frames"), MAX_RECOGNITION_FRAMES)
         language = data.get("language", "ISL")
         if not isinstance(language, str) or not language.strip():
-            return jsonify({
-                "success": False,
-                "error": "Invalid language."
-            }), 400
-
+            return jsonify({"success": False, "error": "Invalid language."}), 400
         language = language.strip().upper()
 
-        threshold = data.get("threshold", DEFAULT_THRESHOLD)
-
         try:
-            threshold = float(threshold)
+            threshold = float(data.get("threshold", DEFAULT_THRESHOLD))
         except (TypeError, ValueError):
-            return jsonify({
-                "success": False,
-                "error": "Invalid threshold."
-            }), 400
-
+            return jsonify({"success": False, "error": "Invalid threshold."}), 400
         if not 0 <= threshold <= 100:
-            return jsonify({
-                "success": False,
-                "error": "Threshold must be between 0 and 100."
-            }), 400
+            return jsonify({"success": False, "error": "Threshold must be between 0 and 100."}), 400
 
         live_sequence = resample_sequence(frames)
+        live_dimension = len(live_sequence[0])
+        cached_samples = _load_language_samples(language)
 
-        cursor = signs_collection.find(
-            {
-                "language": language,
-                "samples": {"$exists": True, "$ne": []}
-            },
-            {
-                "sign_name": 1,
-                "meaning": 1,
-                "samples.frames": 1,
-                "samples.frame_count": 1
-            }
-        ).max_time_ms(1800)
+        # Stage 1: very cheap feature-subset ranking. This avoids DTW against
+        # every saved sample when the database grows.
+        live_coarse = _coarse_sequence(live_sequence)
+        ranked = []
+        compatible_samples = 0
+        for item in cached_samples:
+            reference = item["reference"]
+            if not reference or len(reference[0]) != live_dimension:
+                continue
+            compatible_samples += 1
+            coarse_distance = _coarse_distance(live_coarse, item["coarse"])
+            if math.isfinite(coarse_distance):
+                ranked.append((coarse_distance, item))
 
-        best_matches = []
+        ranked.sort(key=lambda pair: pair[0])
+        shortlist = ranked[:FULL_DTW_TOP_CANDIDATES]
+
+        # Stage 2: detailed banded DTW only for the strongest candidates.
+        best_by_sign = {}
         compared_samples = 0
-        timed_out = False
-
-        for sign in cursor:
-            if time.monotonic() >= deadline:
-                timed_out = True
-                break
-
-            for sample in sign.get("samples", []):
-                if time.monotonic() >= deadline:
-                    timed_out = True
-                    break
-
-                reference_frames = sample.get("frames", [])
-
-                if not reference_frames:
-                    continue
-
-                if len(reference_frames[0]) != len(live_sequence[0]):
-                    continue
-
-                reference_sequence = resample_sequence(reference_frames)
-
-                distance = dtw_distance(
-                    live_sequence,
-                    reference_sequence
-                )
-
-                similarity = calculate_similarity(distance)
-
-                best_matches.append({
-                    "sign_id": str(sign["_id"]),
-                    "sign_name": sign.get("sign_name", "UNKNOWN"),
-                    "meaning": sign.get("meaning", ""),
-                    "similarity": similarity,
-                    "distance": round(distance, 6)
-                })
-
-                compared_samples += 1
-
-                if compared_samples >= MAX_SAMPLES_TO_COMPARE:
-                    timed_out = True
-                    break
-
-            if timed_out:
-                break
+        for _, item in shortlist:
+            distance = dtw_distance(live_sequence, item["reference"])
+            similarity = calculate_similarity(distance)
+            compared_samples += 1
+            candidate = {
+                "sign_id": item["sign_id"],
+                "sign_name": item["sign_name"],
+                "meaning": item["meaning"],
+                "similarity": similarity,
+                "distance": round(distance, 6)
+            }
+            old = best_by_sign.get(item["sign_id"])
+            if old is None or similarity > old["similarity"]:
+                best_by_sign[item["sign_id"]] = candidate
 
         elapsed_ms = round((time.monotonic() - started_at) * 1000, 2)
+        best_matches = sorted(
+            best_by_sign.values(),
+            key=lambda item: item["similarity"],
+            reverse=True
+        )
+        alternatives = best_matches[1:4]
 
         if not best_matches:
             return jsonify({
@@ -730,84 +828,46 @@ def recognize_sign():
                 "status": "no_match",
                 "message": "No compatible trained sign found.",
                 "response": None,
+                "sign": None,
+                "best_candidate": None,
+                "alternatives": [],
                 "threshold": threshold,
                 "compared_samples": compared_samples,
+                "compatible_samples": compatible_samples,
                 "processing_time_ms": elapsed_ms,
-                "time_budget_reached": timed_out
+                "cache_used": True
             }), 200
 
-        best_matches.sort(
-            key=lambda item: item["similarity"],
-            reverse=True
-        )
-
-        unique_matches = []
-        seen_signs = set()
-
-        for match in best_matches:
-            key = match["sign_id"]
-            if key in seen_signs:
-                continue
-
-            seen_signs.add(key)
-            unique_matches.append(match)
-
-            if len(unique_matches) == 3:
-                break
-
-        best_match = unique_matches[0]
+        best_match = best_matches[0]
         accepted = best_match["similarity"] >= threshold
-        tentative = (
-            not accepted
-            and best_match["similarity"] >= MIN_TENTATIVE_SCORE
-        )
-
-        if accepted:
-            status = "recognized"
-            message = "Sign recognized."
-            response_text = best_match["meaning"]
-        elif tentative:
-            status = "tentative"
-            message = "Possible sign match. Treat this as a tentative result."
-            response_text = best_match["meaning"]
-        else:
-            status = "low_confidence"
-            message = "A possible candidate was found, but confidence is low."
-            response_text = None
+        status = "recognized" if accepted else "low_confidence"
 
         return jsonify({
             "success": True,
             "recognized": accepted,
-            "tentative": tentative,
+            "tentative": not accepted,
             "status": status,
-            "message": message,
+            "message": "Sign recognized." if accepted else "Closest trained candidate found; confidence is below threshold.",
+            # Keep sign populated for frontend compatibility; `recognized`
+            # remains the authoritative acceptance flag.
             "sign": best_match if accepted else None,
             "best_candidate": best_match,
-            "alternatives": unique_matches[1:],
-            "response": response_text,
+            "alternatives": alternatives,
+            "response": best_match["meaning"] if accepted else None,
             "threshold": threshold,
             "compared_samples": compared_samples,
+            "compatible_samples": compatible_samples,
+            "total_cached_samples": len(cached_samples),
             "processing_time_ms": elapsed_ms,
-            "time_budget_reached": timed_out,
-            "score_note": (
-                "Similarity is a heuristic landmark-sequence score, "
-                "not a statistically calibrated probability."
-            )
+            "cache_used": True,
+            "score_note": "Similarity is a heuristic landmark-sequence score, not a statistically calibrated probability."
         }), 200
 
     except ValueError as error:
-        return jsonify({
-            "success": False,
-            "error": str(error)
-        }), 400
-
+        return jsonify({"success": False, "error": str(error)}), 400
     except Exception:
         current_app.logger.exception("Sign recognition failed")
-
-        return jsonify({
-            "success": False,
-            "error": "Recognition failed."
-        }), 500
+        return jsonify({"success": False, "error": "Recognition failed."}), 500
 
 
 # ============================================================
@@ -901,6 +961,7 @@ def delete_sign(sign_id):
         })
 
         signs_collection.delete_one({"_id": ObjectId(sign_id)})
+        invalidate_recognition_cache()
 
         return jsonify({
             "success": True,
@@ -944,7 +1005,8 @@ def specialist_training_stats():
                 "samples.trainer_id": 1,
                 "samples.frame_count": 1,
                 "samples.feature_count": 1,
-                "samples.created_at": 1
+                "samples.created_at": 1,
+                "samples.source": 1
             }
         ))
 
@@ -952,6 +1014,7 @@ def specialist_training_stats():
         total_frames = 0
         total_features = 0
         total_signs = 0
+        total_live_corrections = 0
 
         contributed_signs = []
 
@@ -979,9 +1042,15 @@ def specialist_training_stats():
                 for sample in specialist_samples
             )
 
+            sign_live = sum(
+                1 for sample in specialist_samples
+                if sample.get("source") == "live_correction"
+            )
+
             total_samples += sign_samples
             total_frames += sign_frames
             total_features += sign_features
+            total_live_corrections += sign_live
             total_signs += 1
 
             contributed_signs.append({
@@ -991,6 +1060,7 @@ def specialist_training_stats():
                 "language": sign.get("language", ""),
 
                 "samples_contributed": sign_samples,
+                "live_corrections": sign_live,
                 "frames_contributed": sign_frames,
                 "features_contributed": sign_features,
 
@@ -1012,6 +1082,7 @@ def specialist_training_stats():
 
             "statistics": {
                 "total_signs_contributed": total_signs,
+                "total_live_corrections": total_live_corrections,
                 "total_samples_contributed": total_samples,
                 "total_frames_contributed": total_frames,
                 "total_features_contributed": total_features
@@ -1225,6 +1296,8 @@ def delete_specialist_training_data():
                 signs_collection.delete_one({
                     "_id": sign["_id"]
                 })
+
+        invalidate_recognition_cache()
 
         return jsonify({
 

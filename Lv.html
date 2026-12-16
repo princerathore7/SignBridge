@@ -1046,15 +1046,15 @@ button {
 
                 <label class="form-label">Matching Threshold</label>
                 <select id="threshold" class="select">
-                    <option value="1" selected>1% — Show closest candidate</option>
+                    <option value="1">1% — Show closest candidate only</option>
                     <option value="5">5% — Show closest candidate</option>
                     <option value="20">20% — Loose match</option>
-                    <option value="55">55% — Moderate confirmation</option>
+                    <option value="55" selected>55% — Balanced matching</option>
                     <option value="70">70% — Strict confirmation</option>
                     <option value="75">75% — Very strict</option>
                 </select>
                 <p class="info">
-                    A low threshold returns the closest candidate even at 1–2% similarity. Only matches that pass the threshold are added to the sentence.
+                    Only matches that pass this similarity threshold are added to the sentence. Similarity is a matching score, not a probability.
                 </p>
                 <br>
 
@@ -1126,8 +1126,8 @@ window.addEventListener("load", () => {
 const API_BASE = "https://signbridge-o1cy.onrender.com";
 const API = `${API_BASE}/api/signspecialist`;
 const CAPTURE_INTERVAL = 150;
-const RECOGNITION_INTERVAL = 2500;
-const RECOGNITION_TIMEOUT = 15000;   // Render free tier can be slow / cold
+const RECOGNITION_INTERVAL = 450;
+const RECOGNITION_TIMEOUT = 10000;
 const HEALTH_TIMEOUT = 10000;
 const HAND_LOST_RESET_MS = 3000;     // drop stale frames when hands disappear
 const MAX_SENTENCE_ITEMS = 40;
@@ -1144,6 +1144,7 @@ const cameraStage = document.getElementById("cameraStage");
 
 let holistic = null, stream = null, cameraActive = false, recognitionActive = false, processing = false, recognitionBusy = false;
 let frameBuffer = [], lastCapture = 0, lastRecognition = 0, requestCount = 0, matchCount = 0, lastMatchKey = "", lastAcceptedAt = 0;
+let lastSentenceGestureKey = ""; // one sentence entry per distinct gesture event; released when hands disappear
 let savedReplies = loadJSON(STORAGE_KEY, []), sentenceItems = loadJSON(SENTENCE_KEY, []);
 let currentCandidate = null;   // last candidate shown
 let lastRecognizedFrames = []; // frames that produced the last result (used by Create New Sign)
@@ -1275,13 +1276,10 @@ function polishGrammar(text) {
 
 function buildSentence(items) {
     const parts = [];
-    const seen = new Set();
 
     for (const item of items) {
         const part = cleanText(item.meaning || item.name);
-        const key = normalizeText(part);
-        if (!part || !key || seen.has(key)) continue;   // same phrase never twice
-        seen.add(key);
+        if (!part) continue;
         parts.push(part);
     }
 
@@ -1315,15 +1313,7 @@ function addToSentence(sign) {
     const meaning = cleanText(sign.meaning || sign.translation || sign.text || name);
     if (!meaning) return false;
 
-    const key = String(sign.sign_id || name || meaning).toLowerCase();
-    const meaningKey = normalizeText(meaning);
-
-    // Already part of this sentence (same sign OR same words) -> skip.
-    const duplicate = sentenceItems.some(item =>
-        item.key === key || normalizeText(item.meaning) === meaningKey
-    );
-    if (duplicate) return false;
-
+    const key = `${String(sign.sign_id || name || meaning).toLowerCase()}_${Date.now()}`;
     const newItem = { key, signId: sign.sign_id || "", name, meaning, time: Date.now() };
     sentenceItems.push(newItem);
     if (sentenceItems.length > MAX_SENTENCE_ITEMS) {
@@ -1444,7 +1434,10 @@ function onResults(results) {
         const features = extractFeatures(results);
         if (features) {
             // New gesture after hands were away for a while -> do not mix with old frames.
-            if (lastCapture && now - lastCapture > HAND_LOST_RESET_MS) frameBuffer = [];
+            if (lastCapture && now - lastCapture > HAND_LOST_RESET_MS) {
+                frameBuffer = [];
+                lastSentenceGestureKey = "";
+            }
             frameBuffer.push(features);
             const max = Number(document.getElementById("windowSize").value);
             if (frameBuffer.length > max) frameBuffer.shift();
@@ -1573,12 +1566,13 @@ function toggleRecognition() {
     lastCapture = 0;
     lastRecognition = 0;
     lastMatchKey = "";
+    lastSentenceGestureKey = "";
 
     syncRecognitionButtons(recognitionActive);
 
     if (recognitionActive) {
         document.getElementById("recognitionStatus").textContent = "Collecting gesture frames...";
-        document.getElementById("resultName").textContent = "Analyzing...";
+        document.getElementById("resultName").textContent = "Waiting for gesture";
         document.getElementById("resultMeaning").textContent = "Perform a sign in front of the camera.";
         document.getElementById("resultState").textContent = "Waiting for landmark frames.";
         document.getElementById("fsSignName").textContent = "LISTENING FOR GESTURE...";
@@ -1586,34 +1580,49 @@ function toggleRecognition() {
         recognitionLoop();
     } else {
         document.getElementById("recognitionStatus").textContent = "Stopped";
-        document.getElementById("resultState").textContent = "Recognition paused.";
+        document.getElementById("resultName").textContent = "Recognition paused";
+        document.getElementById("resultState").textContent = "Start recognition when ready for another sign.";
         document.getElementById("fsSignName").textContent = "PAUSED";
     }
 }
 
 async function recognitionLoop() {
+    // Poll frequently, but never overlap requests. Each request uses the newest rolling frames.
     while (recognitionActive && cameraActive) {
         const needed = Number(document.getElementById("windowSize").value);
         const handsRecent = Date.now() - lastCapture < HAND_LOST_RESET_MS;
-        if (
-            handsRecent &&
-            frameBuffer.length >= Math.min(10, needed) &&
+        if (!handsRecent) {
+            if (frameBuffer.length) {
+                frameBuffer = [];
+                document.getElementById("frameCount").textContent = "0";
+            }
+            lastSentenceGestureKey = "";
+            document.getElementById("recognitionStatus").textContent = "Show a trained sign";
+            document.getElementById("resultName").textContent = "Waiting for gesture";
+            document.getElementById("resultMeaning").textContent = "Keep your hand visible in the camera.";
+            document.getElementById("resultState").textContent = "Ready for the next sign.";
+        } else if (
+            frameBuffer.length >= Math.min(8, needed) &&
             !recognitionBusy &&
             Date.now() - lastRecognition >= RECOGNITION_INTERVAL
         ) {
             await recognizeCurrentGesture();
         }
-        await new Promise(r => setTimeout(r, 250));
+        await new Promise(r => setTimeout(r, 60));
     }
 }
 
 async function recognizeCurrentGesture() {
-    if (recognitionBusy) return;
+    if (recognitionBusy || !recognitionActive || frameBuffer.length < 5) return;
     recognitionBusy = true;
     lastRecognition = Date.now();
     requestCount++;
     document.getElementById("requestCount").textContent = requestCount;
-    const sentFrames = frameBuffer.slice();
+
+    // Keep a compact, fresh temporal window instead of uploading the entire UI buffer.
+    const sentFrames = frameBuffer.slice(-Math.min(20, frameBuffer.length));
+    document.getElementById("recognitionStatus").textContent = "Matching gesture…";
+    document.getElementById("resultState").textContent = "Comparing live landmarks with trained signs.";
 
     try {
         const { response, data: result } = await fetchJSON(`${API}/recognize`, {
@@ -1634,7 +1643,9 @@ async function recognizeCurrentGesture() {
     } catch (error) {
         console.error(error);
         showMessage(error.message, "error");
-        document.getElementById("recognitionStatus").textContent = "Recognition error";
+        document.getElementById("recognitionStatus").textContent = "Retrying recognition";
+        document.getElementById("resultName").textContent = "Recognition temporarily unavailable";
+        document.getElementById("resultState").textContent = "The next fresh camera window will be tried automatically.";
     } finally {
         recognitionBusy = false;
     }
@@ -1686,18 +1697,22 @@ function handleRecognitionReply(result) {
     if (hasCandidate) {
         displayCandidate(candidate, isConfirmed);
 
-        // Only confirmed signs go into the sentence (tentative guesses caused wrong / repeated words).
+        // A confirmed sign is appended once per gesture event. A different sign,
+        // or a hand-away interval, unlocks the next event (including the same sign again).
         if (isConfirmed) {
             const key = String(candidate.sign_id || candidate.sign_name).toLowerCase();
-            const now = Date.now();
-            if (key !== lastMatchKey || now - lastAcceptedAt > 5000) {
+            if (key !== lastSentenceGestureKey) {
                 matchCount++;
                 document.getElementById("matchCount").textContent = matchCount;
+                const added = addToSentence(candidate);
+                if (added && currentCandidate) currentCandidate.sentenceItemTime = added.time;
+                lastSentenceGestureKey = key;
             }
             lastMatchKey = key;
-            lastAcceptedAt = now;
-            const added = addToSentence(candidate);   // internally ignores duplicates
-            if (added && currentCandidate) currentCandidate.sentenceItemTime = added.time;
+            lastAcceptedAt = Date.now();
+        } else {
+            // Low-confidence guesses are displayed but never injected into the sentence.
+            lastSentenceGestureKey = "";
         }
     } else {
         displayNoCandidate(result);
