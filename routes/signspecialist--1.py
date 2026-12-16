@@ -66,6 +66,9 @@ MAX_RECOGNITION_FRAMES = 300
 MAX_FEATURES_PER_FRAME = 1000
 MAX_MEANING_LENGTH = 500
 
+# Where a training sample came from (shown in statistics / history).
+ALLOWED_SOURCES = {"specialist_studio", "live_correction"}
+
 MATCH_FRAME_COUNT = 28
 DTW_BAND_WIDTH = 7
 
@@ -371,19 +374,54 @@ def train_sign():
             MAX_TRAINING_FRAMES
         )
 
+        # "create_only" is used by the live page's "Create New Sign" button:
+        # it must never silently overwrite an existing sign's meaning.
+        create_only = data.get("create_only") is True
+
+        source = data.get("source")
+        if source not in ALLOWED_SOURCES:
+            source = "specialist_studio"
+
+        corrected_from_id = data.get("corrected_from_sign_id")
+        corrected_from_name = data.get("corrected_from_sign_name")
+        corrected_from_id = (
+            corrected_from_id.strip()[:100]
+            if isinstance(corrected_from_id, str) else ""
+        )
+        corrected_from_name = (
+            corrected_from_name.strip()[:100]
+            if isinstance(corrected_from_name, str) else ""
+        )
+
         sample = {
             "frames": frames,
             "frame_count": len(frames),
             "feature_count": len(frames[0]),
             "trainer_id": metadata["specialist_id"],
+            "source": source,
             "created_at": current_time()
         }
+
+        if corrected_from_id or corrected_from_name:
+            sample["corrected_from"] = {
+                "sign_id": corrected_from_id,
+                "sign_name": corrected_from_name
+            }
 
         existing_sign = signs_collection.find_one({
             "sign_name": metadata["sign_name"],
             "language": metadata["language"]
         })
 
+        # Trainer Engine: create_only prevents accidental sample addition.
+        if existing_sign and data.get("create_only") is True:
+            return jsonify({
+                "success": False,
+                "existing_sign_id": str(existing_sign["_id"]),
+                "existing_sign_name": existing_sign.get("sign_name", ""),
+                "existing_meaning": existing_sign.get("meaning", ""),
+                "error": "A sign with this name already exists."
+            }), 409
         if existing_sign:
             signs_collection.update_one(
                 {"_id": existing_sign["_id"]},
@@ -421,6 +459,9 @@ def train_sign():
             "meaning": metadata["meaning"],
             "specialist_id": metadata["specialist_id"],
             "action": action,
+            "source": source,
+            "corrected_from_sign_id": corrected_from_id,
+            "corrected_from_sign_name": corrected_from_name,
             "frame_count": len(frames),
             "created_at": current_time()
         })
@@ -433,6 +474,8 @@ def train_sign():
             "meaning": metadata["meaning"],
             "total_frames": len(frames),
             "total_samples": total_samples,
+            "language": metadata["language"],
+            "source": source,
             "action": action
         }), 201
 
@@ -707,7 +750,7 @@ def recognize_sign():
                 best_matches.append({
                     "sign_id": str(sign["_id"]),
                     "sign_name": sign.get("sign_name", "UNKNOWN"),
-                    "meaning": sign.get("meaning", ""),
+                    "meaning": sign.get("meaning") or sign.get("sign_name", ""),
                     "similarity": similarity,
                     "distance": round(distance, 6)
                 })
@@ -944,7 +987,8 @@ def specialist_training_stats():
                 "samples.trainer_id": 1,
                 "samples.frame_count": 1,
                 "samples.feature_count": 1,
-                "samples.created_at": 1
+                "samples.created_at": 1,
+                "samples.source": 1
             }
         ))
 
@@ -952,6 +996,7 @@ def specialist_training_stats():
         total_frames = 0
         total_features = 0
         total_signs = 0
+        total_live_corrections = 0
 
         contributed_signs = []
 
@@ -979,9 +1024,15 @@ def specialist_training_stats():
                 for sample in specialist_samples
             )
 
+            sign_live = sum(
+                1 for sample in specialist_samples
+                if sample.get("source") == "live_correction"
+            )
+
             total_samples += sign_samples
             total_frames += sign_frames
             total_features += sign_features
+            total_live_corrections += sign_live
             total_signs += 1
 
             contributed_signs.append({
@@ -991,6 +1042,7 @@ def specialist_training_stats():
                 "language": sign.get("language", ""),
 
                 "samples_contributed": sign_samples,
+                "live_corrections": sign_live,
                 "frames_contributed": sign_frames,
                 "features_contributed": sign_features,
 
@@ -1012,6 +1064,7 @@ def specialist_training_stats():
 
             "statistics": {
                 "total_signs_contributed": total_signs,
+                "total_live_corrections": total_live_corrections,
                 "total_samples_contributed": total_samples,
                 "total_frames_contributed": total_frames,
                 "total_features_contributed": total_features
