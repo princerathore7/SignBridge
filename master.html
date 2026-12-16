@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SignBridge Studio</title>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/holistic@0.5.1675471629/holistic.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils@0.3.1675466124/drawing_utils.js" crossorigin="anonymous"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eef3f2;color:#14302f;font:16px/1.5 "Atkinson Hyperlegible",Verdana,sans-serif}
+main{max-width:1100px;margin:auto;padding:16px;display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));align-items:start}
+header{max-width:1100px;margin:auto;padding:16px 16px 0}
+h1{margin:0;font-size:1.6rem}
+h2{font-size:1.1rem;margin:0 0 8px}
+input,select,button{font:inherit;padding:8px 12px;border:1px solid #9bb5b2;border-radius:6px;background:#fff;color:inherit;max-width:100%}
+button{background:#0f766e;border-color:#0f766e;color:#fff;cursor:pointer}
+button.alt{background:#fff;color:#0f766e}
+button.del{background:#fff;color:#a12828;border-color:#a12828}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid #e9a23b}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0;align-items:center}
+#stage{position:relative;background:#14302f;border-radius:10px;overflow:hidden;aspect-ratio:4/3}
+video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform:scaleX(-1)}
+#overlay{position:absolute;left:0;right:0;bottom:0;padding:10px;background:#14302fcc;color:#fff;font-size:1.3rem;text-align:center}
+section{display:none;background:#fff;border-radius:10px;padding:16px;min-width:0}
+section.on{display:block}
+#big{font-size:2rem;font-weight:700}
+.bar{height:6px;background:#0f766e;border-radius:3px}
+#sentence{font-size:1.3rem;border-left:4px solid #e9a23b;padding-left:12px}
+.item{border-top:1px solid #d5e2e0;padding:8px 0}
+#msg{min-height:1.5em;font-weight:700}
+</style>
+</head>
+<body>
+<header>
+<h1>SignBridge Studio</h1>
+<div class="row">
+  <label>Language <select id="lang"><option>ISL</option><option>ASL</option></select></label>
+  <input id="sid" placeholder="Specialist ID" aria-label="Specialist ID">
+  <span id="health">Server check ho raha hai…</span>
+</div>
+<nav class="row" id="tabs">
+  <button data-tab="live">Live</button>
+  <button class="alt" data-tab="train">Train</button>
+  <button class="alt" data-tab="library">Signs library</button>
+  <button class="alt" data-tab="test">Accuracy test</button>
+  <button class="alt" data-tab="stats">My data</button>
+</nav>
+<div id="msg" role="status"></div>
+</header>
+<main>
+<div>
+  <div id="stage"><video id="video" playsinline muted></video><canvas id="canvas"></canvas><div id="overlay">Camera band hai</div></div>
+  <div class="row"><button id="cam">Start camera</button><button class="alt" id="full">Full screen</button></div>
+</div>
+
+<section id="live" class="on">
+  <div class="row"><button id="rec">Start recognition</button>
+  <label>Threshold <input id="threshold" type="number" min="0" max="100" value="55" style="width:80px"></label></div>
+  <div id="big">–</div><div id="meaning"></div>
+  <div id="matches"></div>
+  <button class="alt" id="fix" disabled>Ye galat hai, sahi sign save karein</button>
+  <h2>Sentence</h2><p id="sentence"></p>
+  <div class="row"><button class="alt" id="copy">Copy sentence</button><button class="alt" id="undo">Remove last word</button><button class="del" id="clear">Clear sentence</button></div>
+</section>
+
+<section id="train">
+  <h2>Naya sign ya naya sample</h2>
+  <div class="row"><input id="tName" placeholder="Sign name"><input id="tMeaning" placeholder="Meaning"></div>
+  <div class="row"><button id="record">Record sample</button><button id="save" disabled>Save sample</button></div>
+  <p id="tInfo">Record dabane ke 3 second baad 3 second tak sign karein. Har sign ke 5–10 samples save karein.</p>
+</section>
+
+<section id="library">
+  <h2>Signs library</h2>
+  <div class="row"><input id="search" placeholder="Sign search karein"><button class="alt" id="reload">Refresh</button></div>
+  <div id="list"></div>
+</section>
+
+<section id="test">
+  <h2>Accuracy test</h2>
+  <p>Sign chunein, test dabayein aur camera ke saamne wahi sign karein. Result server ke asli data se aata hai.</p>
+  <div class="row"><select id="expected"></select><button id="runTest">Test this sign</button><button class="alt" id="resetTest">Reset results</button></div>
+  <div id="score"></div><div id="testLog"></div>
+</section>
+
+<section id="stats">
+  <h2>Mera training data</h2>
+  <div class="row"><button id="loadStats">Show my statistics</button><button class="del" id="wipe">Delete all my samples</button></div>
+  <div id="statsOut"></div>
+</section>
+</main>
+<script>
+const API = "https://signbridge-o1cy.onrender.com/api/signspecialist";
+const FACE = [10,33,133,144,145,152,153,154,155,159,160,161,263,362,373,374,380,381,386,387];
+const $ = id => document.getElementById(id);
+const video = $("video"), canvas = $("canvas"), ctx = canvas.getContext("2d");
+let holistic, stream, camOn = false, recOn = false, busy = false;
+let buffer = [], lastCapture = 0, lastSent = 0, lastFrames = [], held = "";
+let recording = null, sample = null, sampleSource = "specialist_studio", wrong = null, top1 = null;
+let signs = [], sentence = [], tests = [], working = false;
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const say = text => $("msg").textContent = text;
+function el(tag, text, cls) { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; }
+function btn(text, cls, fn) { const b = el("button", text, cls); b.onclick = fn; return b; }
+function store(key, value) { try { if (value === undefined) return localStorage.getItem(key); localStorage.setItem(key, value); } catch (_) {} return null; }
+
+async function api(path, method = "GET", body) {
+  let res;
+  try {
+    res = await fetch(API + path, { method, signal: AbortSignal.timeout(30000),
+      headers: body ? { "Content-Type": "application/json" } : {}, body: body && JSON.stringify(body) });
+  } catch (_) { throw new Error("Server se jawab nahi mila. Thodi der me dobara try karein."); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success === false) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+const guard = fn => async (...args) => { try { await fn(...args); } catch (e) { say(e.message); } };
+function needId() { const id = $("sid").value.trim(); if (!id) throw new Error("Pehle Specialist ID likhein."); return id; }
+
+/* Features: training aur recognition dono yahi use karte hain */
+function features(r) {
+  const pose = r.poseLandmarks, L = r.leftHandLandmarks, R = r.rightHandLandmarks;
+  if (!pose || (!L && !R)) return null;
+  const a = pose[11], b = pose[12];
+  const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2, s = Math.max(Math.hypot(a.x - b.x, a.y - b.y), .001);
+  const out = [];
+  const add = p => p ? out.push((p.x - cx) / s, (p.y - cy) / s, p.z / s) : out.push(0, 0, 0);
+  pose.forEach(p => { add(p); out.push(p.visibility ?? 0); });
+  FACE.forEach(i => add(r.faceLandmarks?.[i]));
+  for (const hand of [L, R]) for (let i = 0; i < 21; i++) add(hand?.[i]);
+  return out;
+}
+
+function onResults(r) {
+  if (!camOn) return;
+  canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+  for (const [hand, color] of [[r.leftHandLandmarks, "#00e5a0"], [r.rightHandLandmarks, "#f5b041"]]) {
+    if (!hand) continue;
+    drawConnectors(ctx, hand, HAND_CONNECTIONS, { color, lineWidth: 4 });
+    drawLandmarks(ctx, hand, { color: "#fff", radius: 3 });
+  }
+  const now = Date.now();
+  if (now - lastCapture < 100) return;
+  const f = features(r);
+  if (!f) return;
+  lastCapture = now;
+  if (recording) recording.push(f);
+  buffer.push(f);
+  if (buffer.length > 14) buffer.shift();
+}
+
+async function startCamera() {
+  if (camOn) return;
+  if (!window.Holistic) throw new Error("MediaPipe load nahi hua. Page refresh karein.");
+  stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+  video.srcObject = stream; await video.play();
+  holistic = new Holistic({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/holistic@0.5.1675471629/${f}` });
+  holistic.setOptions({ modelComplexity: 1, smoothLandmarks: true, minDetectionConfidence: .6, minTrackingConfidence: .6 });
+  holistic.onResults(onResults);
+  camOn = true; $("cam").textContent = "Stop camera"; $("overlay").textContent = "Camera chalu hai";
+  (async () => {
+    while (camOn) {
+      try { await holistic.send({ image: video }); } catch (e) { console.error(e); }
+      await sleep(20);
+    }
+  })();
+}
+function stopCamera() {
+  camOn = false; setRec(false);
+  stream?.getTracks().forEach(t => t.stop());
+  holistic?.close(); holistic = null; buffer = [];
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  $("cam").textContent = "Start camera"; $("overlay").textContent = "Camera band hai";
+}
+
+/* Live recognition */
+const recognize = frames => api("/recognize", "POST", { frames, language: $("lang").value, threshold: Number($("threshold").value) });
+const topMatches = d => (d.matches || [d.best_candidate, ...(d.alternatives || [])].filter(Boolean)).filter(m => m.similarity >= 12).slice(0, 4);
+
+function show(data) {
+  const list = topMatches(data);
+  top1 = list[0] || null;
+  const sure = data.recognized === true && top1;
+  $("big").textContent = top1 ? `${top1.sign_name} ${Math.round(top1.similarity)}%` : "No match";
+  $("meaning").textContent = top1 ? top1.meaning + (sure ? "" : " (pakka nahi)") : "";
+  $("overlay").textContent = sure ? top1.meaning : "…";
+  $("matches").replaceChildren(...list.map((m, i) => {
+    const row = el("div", `${i + 1}. ${m.sign_name}: ${m.meaning} (${Math.round(m.similarity)}%)`, "item");
+    const bar = el("div", "", "bar"); bar.style.width = m.similarity + "%"; row.append(bar); return row;
+  }));
+  $("fix").disabled = false;
+  if (!sure) return;
+  buffer = [];
+  if (held !== top1.sign_id) { held = top1.sign_id; sentence.push(top1.meaning); renderSentence(); }
+}
+function renderSentence() {
+  $("sentence").textContent = sentence.join(" ") || "Pehchane gaye signs yahan judenge.";
+  store("sb_sentence", JSON.stringify(sentence));
+}
+function setRec(on) {
+  recOn = on; held = ""; buffer = [];
+  $("rec").textContent = on ? "Stop recognition" : "Start recognition";
+}
+async function liveLoop() {
+  while (recOn) {
+    if (Date.now() - lastCapture > 700) { buffer = []; held = ""; }
+    else if (!busy && buffer.length >= 7 && Date.now() - lastSent >= 1000) {
+      busy = true; lastSent = Date.now();
+      const frames = buffer.slice();
+      recognize(frames).then(d => { if (recOn) { lastFrames = frames; say(""); show(d); } })
+        .catch(e => say(e.message)).finally(() => busy = false);
+    }
+    await sleep(100);
+  }
+}
+
+/* Recording */
+async function capture(info) {
+  if (working) throw new Error("Ek recording pehle se chal rahi hai.");
+  working = true;
+  try {
+    setRec(false); await startCamera();
+    for (let i = 3; i; i--) { $("overlay").textContent = info.textContent = `Tayyar ho jaayein: ${i}`; await sleep(1000); }
+    recording = []; $("overlay").textContent = info.textContent = "Ab sign karein";
+    await sleep(3000);
+    const frames = recording; recording = null;
+    $("overlay").textContent = `${frames.length} frames record hue`;
+    if (frames.length < 7) throw new Error("Haath saaf nahi dikhe. Dobara record karein.");
+    return frames;
+  } finally { working = false; }
+}
+
+async function saveSample() {
+  const id = needId(), name = $("tName").value.trim().replace(/\s+/g, " ").toUpperCase(), meaning = $("tMeaning").value.trim();
+  if (!sample) throw new Error("Pehle sample record karein.");
+  if (!name || !meaning) throw new Error("Sign name aur meaning dono likhein.");
+  await loadSigns();
+  const old = signs.find(s => s.sign_name === name && s.language === $("lang").value);
+  const createOnly = sampleSource === "live_correction";
+  if (old && !createOnly && old.meaning !== meaning && !confirm(`${name} ka meaning "${old.meaning}" se badal kar "${meaning}" ho jayega. Save karein?`)) return;
+  $("save").disabled = true;
+  try {
+    const d = await api("/train", "POST", { sign_name: name, meaning, specialist_id: id, language: $("lang").value,
+      frames: sample, source: sampleSource, create_only: createOnly,
+      corrected_from_sign_id: wrong?.sign_id || "", corrected_from_sign_name: wrong?.sign_name || "" });
+    sample = null; sampleSource = "specialist_studio"; wrong = null;
+    say(`${name} save hua. Total samples: ${d.total_samples}`);
+    await loadSigns();
+  } finally { $("save").disabled = !sample; }
+}
+
+/* Library */
+async function loadSigns() {
+  signs = (await api("/signs")).signs;
+  renderSigns();
+}
+function renderSigns() {
+  const q = $("search").value.toLowerCase();
+  const mine = signs.filter(s => s.language === $("lang").value);
+  $("list").replaceChildren(...mine.filter(s => (s.sign_name + s.meaning).toLowerCase().includes(q)).map(s => {
+    const row = el("div", "", "item"), actions = el("div", "", "row");
+    const input = document.createElement("input"); input.value = s.meaning; input.setAttribute("aria-label", "Meaning of " + s.sign_name);
+    actions.append(input,
+      btn("Save meaning", "", guard(async () => {
+        await api(`/sign/${s._id}/meaning`, "PATCH", { specialist_id: needId(), meaning: input.value });
+        say("Meaning update hua."); await loadSigns();
+      })),
+      btn("Add sample", "alt", () => {
+        $("tName").value = s.sign_name; $("tMeaning").value = s.meaning;
+        sample = null; sampleSource = "specialist_studio"; wrong = null; $("save").disabled = true; openTab("train");
+      }),
+      btn("Delete sign", "del", guard(async () => {
+        const id = needId();
+        if (!confirm(`${s.sign_name} aur uske saare samples delete karein?`)) return;
+        await api(`/signs/${s._id}`, "DELETE", { specialist_id: id });
+        say("Sign delete hua."); await loadSigns();
+      })));
+    row.append(el("b", `${s.sign_name} (${s.total_samples} samples)`), actions);
+    return row;
+  }));
+  const chosen = $("expected").value;
+  $("expected").replaceChildren(...mine.map(s => new Option(s.sign_name, s._id)));
+  if (mine.some(s => s._id === chosen)) $("expected").value = chosen;
+}
+
+/* Accuracy test */
+async function runTest() {
+  const id = $("expected").value, name = $("expected").selectedOptions[0]?.text;
+  if (!id) throw new Error("Library me koi sign nahi hai.");
+  const d = await recognize(await capture($("score")));
+  const got = topMatches(d)[0], ok = d.recognized === true && got?.sign_id === id;
+  tests.unshift({ ok, text: `${ok ? "Sahi" : "Galat"}: ${name} dikhaya, ${got ? `${got.sign_name} ${Math.round(got.similarity)}%` : "koi match nahi"}${d.recognized ? "" : " (confirm nahi)"}` });
+  renderTests();
+}
+function renderTests() {
+  const n = tests.filter(t => t.ok).length;
+  $("score").textContent = tests.length ? `${n}/${tests.length} sahi (${Math.round(100 * n / tests.length)}%)` : "Abhi koi test nahi hua.";
+  $("testLog").replaceChildren(...tests.map(t => el("div", t.text, "item")));
+}
+
+/* Stats */
+async function loadStats() {
+  const d = await api("/training-stats?specialist_id=" + encodeURIComponent(needId())), s = d.statistics;
+  $("statsOut").replaceChildren(
+    el("p", `${s.total_signs_contributed} signs, ${s.total_samples_contributed} samples, ${s.total_frames_contributed} frames, ${s.total_live_corrections} live corrections`),
+    ...d.contributions.map(c => el("div", `${c.sign_name} (${c.language}): ${c.samples_contributed} samples`, "item")));
+}
+
+/* Events */
+function openTab(name) {
+  document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === name));
+  document.querySelectorAll("#tabs button").forEach(b => b.className = b.dataset.tab === name ? "" : "alt");
+  if (name !== "live") setRec(false);
+  if (name === "library" || name === "test") guard(loadSigns)();
+}
+$("tabs").onclick = e => e.target.dataset.tab && openTab(e.target.dataset.tab);
+$("cam").onclick = guard(() => camOn ? stopCamera() : startCamera());
+$("full").onclick = guard(() => $("stage").requestFullscreen());
+$("rec").onclick = guard(async () => {
+  if (recOn) return setRec(false);
+  if (working) return;
+  await startCamera(); setRec(true); liveLoop();
+});
+$("record").onclick = guard(async () => {
+  sample = null; sampleSource = "specialist_studio"; wrong = null; $("save").disabled = true;
+  sample = await capture($("tInfo"));
+  $("save").disabled = false; $("tInfo").textContent = `${sample.length} frames ready hain. Save karein ya dobara record karein.`;
+});
+$("fix").onclick = () => {
+  sample = lastFrames.slice(); wrong = top1; sampleSource = "live_correction";
+  openTab("train"); $("tName").value = $("tMeaning").value = ""; $("save").disabled = false;
+  $("tInfo").textContent = "Pichhla gesture ready hai. Naya naam aur meaning likh kar save karein.";
+};
+$("save").onclick = guard(saveSample);
+$("reload").onclick = guard(loadSigns);
+$("search").oninput = renderSigns;
+$("lang").onchange = () => { held = ""; renderSigns(); };
+$("sid").onchange = () => store("signbridge_specialist_id", $("sid").value.trim());
+$("copy").onclick = guard(async () => { await navigator.clipboard.writeText(sentence.join(" ")); say("Sentence copy hua."); });
+$("undo").onclick = () => { sentence.pop(); held = ""; renderSentence(); };
+$("clear").onclick = () => { sentence = []; held = ""; renderSentence(); };
+$("runTest").onclick = guard(runTest);
+$("resetTest").onclick = () => { tests = []; renderTests(); };
+$("loadStats").onclick = guard(loadStats);
+$("wipe").onclick = guard(async () => {
+  const id = needId();
+  if (!confirm(`${id} ke SAARE samples hamesha ke liye delete karein?`)) return;
+  const d = await api("/specialist-data", "DELETE", { specialist_id: id });
+  say(`${d.deleted_statistics.total_deleted_samples} samples delete hue.`);
+});
+
+$("sid").value = store("signbridge_specialist_id") || "";
+try { sentence = JSON.parse(store("sb_sentence")) || []; } catch (_) {}
+renderSentence(); renderTests();
+api("/health").then(() => $("health").textContent = "Server online")
+  .catch(() => $("health").textContent = "Server offline ya jaag raha hai");
+</script>
+</body>
+</html>
