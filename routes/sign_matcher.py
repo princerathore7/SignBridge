@@ -1,15 +1,15 @@
-"""
-Hand-focused sign matcher.
+# """
+# Hand-focused sign matcher.
 
-MongoDB ka raw data (318 values per frame) change nahi hota; features yahin
-recognition ke time banaye jaate hain, isliye dobara training zaroori nahi.
+# MongoDB ka raw data (318 values per frame) change nahi hota; features yahin
+# recognition ke time banaye jaate hain, isliye dobara training zaroori nahi.
 
-Frame layout (frontend extractFeatures ke hisaab se):
-  0..131   pose  (33 x [x, y, z, visibility])
-  132..191 face  (20 x [x, y, z])
-  192..254 left hand  (21 x [x, y, z])
-  255..317 right hand (21 x [x, y, z])
-"""
+# Frame layout (frontend extractFeatures ke hisaab se):
+#   0..131   pose  (33 x [x, y, z, visibility])
+#   132..191 face  (20 x [x, y, z])
+#   192..254 left hand  (21 x [x, y, z])
+#   255..317 right hand (21 x [x, y, z])
+# """
 import threading
 
 import numpy as np
