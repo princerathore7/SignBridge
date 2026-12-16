@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#090909">
+<title>SignBridge — Learning Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#090a0a;--side:#0d0f0f;--panel:#131515;--panel2:#191c1b;--line:#292d29;--yellow:#f5d547;--yellow2:#ffe77a;--muted:#969b91;--white:#f4f4ed;--green:#a8df78}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--white);font-family:'DM Sans',sans-serif}button,a{font:inherit}a{color:inherit;text-decoration:none}.app{display:flex;min-height:100vh}
+.sidebar{width:248px;background:var(--side);border-right:1px solid var(--line);padding:25px 17px;display:flex;flex-direction:column;position:fixed;inset:0 auto 0 0;z-index:5;transition:.25s}
+.brand{display:flex;align-items:center;gap:11px;padding:0 8px 30px}.brand-mark{width:39px;height:39px;border-radius:12px;background:var(--yellow);color:#111;display:grid;place-items:center;font-size:22px;font-weight:900}.brand b{font:700 18px 'Space Grotesk'}.brand small{display:block;color:#858a80;font-size:9px;letter-spacing:2px;margin-top:2px}
+.nav-label{font-size:9px;color:#73796f;font-weight:800;letter-spacing:1.8px;padding:12px 11px 8px}.nav-link{display:flex;align-items:center;gap:12px;padding:11px 12px;border-radius:10px;color:#aeb2a9;font-size:12px;font-weight:600;margin:2px 0;cursor:pointer}.nav-link .ico{width:18px;text-align:center;font-size:15px}.nav-link:hover,.nav-link.active{background:#292713;color:var(--yellow)}.nav-link.active{box-shadow:inset 3px 0 var(--yellow)}
+.side-bottom{margin-top:auto}.streak-box{background:#171912;border:1px solid #454021;border-radius:13px;padding:14px;margin:15px 2px}.streak-box strong{font-size:12px}.streak-box p{font-size:10px;color:var(--muted);line-height:1.5;margin:7px 0 0}.streak-num{color:var(--yellow);font:700 25px 'Space Grotesk'}
+.main{margin-left:248px;width:calc(100% - 248px);padding:0 35px 40px;max-width:1700px}.topbar{height:78px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}.crumb{font-size:11px;color:var(--muted)}.crumb b{color:var(--white)}.top-right{display:flex;align-items:center;gap:15px}.date{font-size:11px;color:var(--muted)}.avatar{width:34px;height:34px;border-radius:50%;background:var(--yellow);color:#17150a;display:grid;place-items:center;font-weight:800;font-size:12px}.icon-btn{background:var(--panel);border:1px solid var(--line);color:white;border-radius:9px;padding:9px 11px;cursor:pointer}
+.content{padding-top:30px}.welcome{display:flex;justify-content:space-between;align-items:flex-end;gap:15px}.eyebrow{font-size:9px;color:var(--yellow);letter-spacing:2px;font-weight:800}.welcome h1{font:700 clamp(27px,3.5vw,39px) 'Space Grotesk';letter-spacing:-1.5px;margin:9px 0 7px}.welcome p{font-size:12px;color:var(--muted);margin:0}.welcome-actions{display:flex;gap:9px}.btn{border:0;border-radius:9px;padding:11px 15px;font-size:11px;font-weight:800;cursor:pointer}.btn-yellow{background:var(--yellow);color:#14140d}.btn-dark{background:#171a18;border:1px solid var(--line);color:#eee}
+.grid-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:13px;margin:27px 0}.stat-card{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:17px 17px 15px;position:relative;overflow:hidden}.stat-top{display:flex;justify-content:space-between;color:var(--muted);font-size:10px}.stat-icon{width:28px;height:28px;display:grid;place-items:center;background:#292713;color:var(--yellow);border-radius:8px;font-size:14px}.stat-value{font:700 28px 'Space Grotesk';margin:14px 0 3px}.stat-foot{font-size:9px;color:var(--green)}.stat-foot span{color:var(--muted)}
+.layout{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(270px,.85fr);gap:15px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:19px;margin-bottom:15px}.panel-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:17px}.panel-head h2{font:600 15px 'Space Grotesk';margin:0}.panel-head small{font-size:10px;color:var(--muted)}.text-link{font-size:10px;color:var(--yellow);font-weight:700}
+.continue{display:grid;grid-template-columns:1.1fr .9fr;gap:15px;align-items:center;background:linear-gradient(110deg,#24210e,#151711 65%);border:1px solid #5b5020;border-radius:13px;padding:19px;margin-bottom:15px;min-height:172px}.continue .tag{font-size:9px;color:var(--yellow);font-weight:800;letter-spacing:1.5px}.continue h3{font:700 20px 'Space Grotesk';margin:9px 0 6px}.continue p{font-size:10px;line-height:1.6;color:#b4b5a8;margin:0 0 13px}.progress-visual{height:100%;min-height:125px;border-radius:11px;background:radial-gradient(circle at 50% 45%,#5b4d16,#29240e 50%,#17180f 75%);display:grid;place-items:center;position:relative;overflow:hidden}.hand{font-size:64px;filter:drop-shadow(0 5px 14px #0008)}.progress-ring{position:absolute;width:116px;height:116px;border:5px solid #f5d54755;border-top-color:var(--yellow);border-radius:50%;transform:rotate(35deg)}
+.lesson-list{display:grid;gap:9px}.lesson{display:flex;align-items:center;gap:12px;padding:11px;background:#191d1b;border:1px solid #292e29;border-radius:10px}.lesson-thumb{width:70px;height:48px;border-radius:7px;background:#2a2817;display:grid;place-items:center;color:var(--yellow);font-size:21px;flex-shrink:0}.lesson-info{min-width:0;flex:1}.lesson-info b{font-size:11px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lesson-info small{font-size:9px;color:var(--muted);display:block;margin-top:5px}.duration{font-size:9px;color:#b5b9ae}
+.week{display:flex;justify-content:space-between;gap:6px;margin-top:14px}.day{flex:1;text-align:center}.day i{height:55px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:5px;background:#202420;border-radius:7px;margin-bottom:7px}.day i span{width:9px;border-radius:5px;background:var(--yellow);display:block}.day small{font-size:9px;color:var(--muted)}.day.today small{color:var(--yellow)}
+.goal{display:flex;align-items:center;gap:14px}.goal-ring{width:72px;height:72px;border-radius:50%;background:conic-gradient(var(--yellow) 0 68%,#30342d 68% 100%);display:grid;place-items:center;flex-shrink:0}.goal-ring:after{content:'68%';width:57px;height:57px;background:var(--panel);border-radius:50%;display:grid;place-items:center;font:700 15px 'Space Grotesk'}.goal-copy b{font-size:12px}.goal-copy p{font-size:10px;line-height:1.5;color:var(--muted);margin:5px 0 0}
+.quick-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}.quick{border:1px solid var(--line);background:#191d1b;border-radius:10px;padding:13px;cursor:pointer;text-align:left;color:white}.quick:hover{border-color:#bca52f}.quick span{font-size:18px}.quick b{display:block;font-size:10px;margin-top:8px}.quick small{display:block;color:var(--muted);font-size:9px;margin-top:3px}
+.activity{display:flex;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid #272b27}.activity:last-child{border:0}.activity-dot{width:8px;height:8px;border-radius:50%;background:var(--yellow)}.activity b{font-size:10px}.activity small{display:block;font-size:9px;color:var(--muted);margin-top:3px}
+.toast{position:fixed;bottom:22px;right:22px;background:var(--yellow);color:#16160e;padding:12px 16px;border-radius:10px;font-size:11px;font-weight:800;opacity:0;transform:translateY(10px);transition:.2s;pointer-events:none;z-index:20}.toast.show{opacity:1;transform:translateY(0)}
+.mobile-menu{display:none}
+@media(max-width:1050px){.sidebar{width:215px}.main{margin-left:215px;width:calc(100% - 215px);padding:0 22px 30px}.grid-stats{grid-template-columns:repeat(2,1fr)}.layout{grid-template-columns:1fr}}
+@media(max-width:650px){.sidebar{transform:translateX(-100%);width:250px}.sidebar.open{transform:translateX(0);box-shadow:20px 0 60px #0009}.main{margin:0;width:100%;padding:0 15px 25px}.mobile-menu{display:block}.topbar{height:65px}.date{display:none}.welcome{align-items:flex-start;flex-direction:column}.welcome-actions{width:100%}.welcome-actions .btn{flex:1}.grid-stats{gap:8px}.stat-card{padding:13px}.stat-value{font-size:24px}.continue{grid-template-columns:1fr}.progress-visual{min-height:100px}.progress-ring{width:85px;height:85px}.hand{font-size:47px}}
+</style>
+</head>
+<body>
+<div class="app">
+<aside class="sidebar" id="sidebar">
+ <a class="brand" href="#"><div class="brand-mark">🤟</div><div><b>SignBridge</b><small>LEARNING CONSOLE</small></div></a>
+ <div class="nav-label">WORKSPACE</div>
+ <a class="nav-link active" href="#overview"><span class="ico">▦</span>Overview</a>
+ <a class="nav-link" href="#lessons"><span class="ico">▶</span>My learning</a>
+ <a class="nav-link" href="#progress"><span class="ico">◷</span>Progress & stats</a>
+ <a class="nav-link" href="#resources"><span class="ico">▤</span>ISL resources</a>
+ <div class="nav-label">PRACTICE</div>
+ <a class="nav-link" href="#practice" onclick="showToast('Practice zone is a demo preview.')"><span class="ico">✋</span>Practice zone</a>
+ <a class="nav-link" href="#vocabulary" onclick="showToast('Vocabulary trainer is coming soon.')"><span class="ico">⌘</span>Vocabulary trainer</a>
+ <div class="side-bottom"><div class="streak-box"><div class="streak-num">🔥 04</div><strong>Day learning streak</strong><p>You're building a habit. Keep showing up for a few minutes every day.</p></div><a class="nav-link" href="#settings" onclick="showToast('Settings are coming soon.')"><span class="ico">⚙</span>Settings</a></div>
+</aside>
+<main class="main" id="overview">
+ <header class="topbar"><div style="display:flex;align-items:center;gap:12px"><button class="icon-btn mobile-menu" onclick="toggleSidebar()">☰</button><div class="crumb">Workspace / <b>Overview</b></div></div><div class="top-right"><span class="date" id="todayDate"></span><button class="icon-btn" onclick="showToast('You are all caught up!')">♧</button><div class="avatar" id="avatar">SB</div></div></header>
+ <div class="content">
+  <section class="welcome"><div><div class="eyebrow">YOUR LEARNING SPACE</div><h1>Good to see you, <span id="userName">Learner</span> <span style="color:var(--yellow)">✦</span></h1><p>Small steps every day. Let's make communication more inclusive.</p></div><div class="welcome-actions"><a class="btn btn-dark" href="isl-learning-hub.html">Explore lessons ↗</a><button class="btn btn-yellow" onclick="showToast('Your next lesson is ready below.')">Continue learning →</button></div></section>
+
+  <section class="grid-stats" id="progress">
+   <div class="stat-card"><div class="stat-top">Learning time <span class="stat-icon">◷</span></div><div class="stat-value">02.5h</div><div class="stat-foot">↑ <span>Demo learning data</span></div></div>
+   <div class="stat-card"><div class="stat-top">Lessons explored <span class="stat-icon">▶</span></div><div class="stat-value">08</div><div class="stat-foot">↑ <span>Across 3 topics</span></div></div>
+   <div class="stat-card"><div class="stat-top">Vocabulary learned <span class="stat-icon">✋</span></div><div class="stat-value">34</div><div class="stat-foot">↑ <span>Keep practicing</span></div></div>
+   <div class="stat-card"><div class="stat-top">Current streak <span class="stat-icon">⚡</span></div><div class="stat-value">04 days</div><div class="stat-foot">↑ <span>Personal best: 7 days</span></div></div>
+  </section>
+
+  <div class="layout">
+   <div>
+    <section class="continue">
+     <div><div class="tag">PICK UP WHERE YOU LEFT OFF</div><h3>ISL Foundations</h3><p>Build your base with essential handshapes, fingerspelling and everyday expressions.</p><button class="btn btn-yellow" onclick="location.href='isl-learning-hub.html'">Continue course →</button></div>
+     <div class="progress-visual"><div class="progress-ring"></div><div class="hand">🤟</div></div>
+    </section>
+    <section class="panel" id="lessons">
+     <div class="panel-head"><h2>Recommended for you</h2><a class="text-link" href="isl-learning-hub.html">VIEW ALL ↗</a></div>
+     <div class="lesson-list">
+      <div class="lesson"><div class="lesson-thumb">🔤</div><div class="lesson-info"><b>Indian Sign Language — Alphabet</b><small>Basics · Fingerspelling</small></div><span class="duration">Beginner</span></div>
+      <div class="lesson"><div class="lesson-thumb">👋</div><div class="lesson-info"><b>Greetings & Salutations</b><small>Everyday communication</small></div><span class="duration">Beginner</span></div>
+      <div class="lesson"><div class="lesson-thumb">📚</div><div class="lesson-info"><b>Basic ISL Self-learning Course</b><small>ISLRTC · Structured playlist</small></div><span class="duration">Course</span></div>
+     </div>
+    </section>
+    <section class="panel">
+     <div class="panel-head"><h2>Weekly learning activity</h2><small>MINUTES / DAY · DEMO</small></div>
+     <div class="week">
+      <div class="day"><i><span style="height:23px"></span></i><small>MON</small></div><div class="day"><i><span style="height:39px"></span></i><small>TUE</small></div><div class="day"><i><span style="height:29px"></span></i><small>WED</small></div><div class="day today"><i><span style="height:48px"></span></i><small>THU</small></div><div class="day"><i><span style="height:12px;background:#55594b"></span></i><small>FRI</small></div><div class="day"><i><span style="height:8px;background:#55594b"></span></i><small>SAT</small></div><div class="day"><i><span style="height:8px;background:#55594b"></span></i><small>SUN</small></div>
+     </div>
+    </section>
+   </div>
+   <div>
+    <section class="panel">
+     <div class="panel-head"><h2>Today's goal</h2><small>DAILY TARGET</small></div>
+     <div class="goal"><div class="goal-ring"></div><div class="goal-copy"><b>10 of 15 minutes</b><p>You're almost there. Spend five more minutes learning today.</p></div></div>
+    </section>
+    <section class="panel" id="practice">
+     <div class="panel-head"><h2>Quick access</h2><small>JUMP RIGHT IN</small></div>
+     <div class="quick-grid">
+      <button class="quick" onclick="location.href='isl-learning-hub.html'"><span>🎬</span><b>Video lessons</b><small>Watch & learn</small></button>
+      <button class="quick" onclick="window.open('https://divyangjan.depwd.gov.in/islrtc/','_blank')"><span>📖</span><b>ISL dictionary</b><small>Explore signs</small></button>
+      <button class="quick" onclick="window.open('https://www.youtube.com/@islrtcnewdelhi4069','_blank')"><span>▶️</span><b>ISLRTC channel</b><small>Official videos</small></button>
+      <button class="quick" onclick="showToast('Practice zone is a demo preview.')"><span>✋</span><b>Practice zone</b><small>Coming soon</small></button>
+     </div>
+    </section>
+    <section class="panel" id="resources">
+     <div class="panel-head"><h2>Recent activity</h2><small>DEMO FEED</small></div>
+     <div class="activity"><span class="activity-dot"></span><div><b>Opened ISL Foundations</b><small>Learning path · Recently</small></div></div>
+     <div class="activity"><span class="activity-dot"></span><div><b>Explored alphabet lesson</b><small>Basics · Recently</small></div></div>
+     <div class="activity"><span class="activity-dot"></span><div><b>Visited ISL dictionary</b><small>Resources · Recently</small></div></div>
+    </section>
+   </div>
+  </div>
+ </div>
+</main>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+const $=id=>document.getElementById(id);
+function showToast(message){const t=$('toast');t.textContent=message;t.classList.add('show');clearTimeout(window.toastTimer);window.toastTimer=setTimeout(()=>t.classList.remove('show'),2400)}
+function toggleSidebar(){$('sidebar').classList.toggle('open')}
+const name=localStorage.getItem('student_name')||localStorage.getItem('userName')||localStorage.getItem('username')||'Learner';
+$('userName').textContent=name.split(' ')[0];$('avatar').textContent=name.split(' ').map(x=>x[0]).join('').slice(0,2).toUpperCase();
+$('todayDate').textContent=new Intl.DateTimeFormat('en-IN',{weekday:'short',day:'numeric',month:'short',year:'numeric'}).format(new Date());
+document.querySelectorAll('.nav-link').forEach(link=>link.addEventListener('click',()=>{document.querySelectorAll('.nav-link').forEach(x=>x.classList.remove('active'));link.classList.add('active');if(innerWidth<=650)$('sidebar').classList.remove('open')}));
+</script>
+</body></html>

@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#080b12">
+<title>SignBridge • ISL Learning Hub</title>
+<style>
+:root{--bg:#080b12;--panel:#101722;--panel2:#151f2d;--line:#253244;--text:#f4f7fb;--muted:#9aa9ba;--cyan:#36d6c3;--yellow:#f4d35e;--blue:#5b8cff}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 75% -10%,#183047 0,transparent 38%),var(--bg);color:var(--text);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+a{color:inherit;text-decoration:none}.wrap{width:min(1180px,calc(100% - 36px));margin:auto}
+nav{height:76px;border-bottom:1px solid #ffffff12;display:flex;align-items:center;justify-content:space-between}
+.brand{display:flex;align-items:center;gap:11px;font-weight:800;letter-spacing:.2px}.logo{width:38px;height:38px;border-radius:12px;background:linear-gradient(135deg,var(--cyan),#4788ff);display:grid;place-items:center;color:#07111a;font-size:21px}.brand small{display:block;color:var(--muted);font-size:10px;letter-spacing:2px;font-weight:700;margin-top:2px}
+.navtag{font-size:12px;color:#b7c7d8;border:1px solid var(--line);padding:9px 13px;border-radius:30px}
+.hero{padding:58px 0 35px;display:grid;grid-template-columns:1.35fr .65fr;gap:35px;align-items:center}
+.eyebrow{color:var(--cyan);font-size:11px;font-weight:800;letter-spacing:2px;text-transform:uppercase}
+h1{font-size:clamp(38px,6vw,66px);line-height:1.04;letter-spacing:-2.8px;margin:15px 0 17px;max-width:720px}
+h1 span{color:var(--cyan)}.lead{color:#aab8c8;line-height:1.75;max-width:650px;font-size:15px}
+.hero-card{border:1px solid #ffffff17;background:linear-gradient(145deg,#172737,#101722);border-radius:24px;padding:23px;position:relative;overflow:hidden}
+.hero-card:after{content:"🤟";position:absolute;font-size:105px;right:8px;bottom:-18px;opacity:.12;transform:rotate(-12deg)}
+.hero-card strong{font-size:14px}.hero-card p{color:var(--muted);font-size:13px;line-height:1.6;max-width:240px}.stat{display:flex;gap:9px;align-items:center;color:var(--cyan);font-size:12px;font-weight:700}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:24px}.btn{border:0;border-radius:11px;padding:12px 17px;font-weight:750;font-size:13px;cursor:pointer}.primary{background:var(--cyan);color:#071416}.secondary{background:#ffffff0b;color:#e8f0f8;border:1px solid var(--line)}
+.section-head{display:flex;align-items:end;justify-content:space-between;gap:15px;margin:35px 0 17px}.section-head h2{font-size:23px;margin:0;letter-spacing:-.6px}.section-head p{margin:6px 0 0;color:var(--muted);font-size:13px}
+.tools{display:flex;gap:10px;flex-wrap:wrap;margin:20px 0}.search{flex:1;min-width:210px;background:#101722;border:1px solid var(--line);border-radius:11px;padding:12px 14px;color:white;outline:none}.search:focus{border-color:var(--cyan)}
+.filters{display:flex;gap:7px;flex-wrap:wrap}.filter{background:#101722;border:1px solid var(--line);color:#b8c5d3;padding:10px 13px;border-radius:10px;font-size:12px;cursor:pointer}.filter.active{background:#173c40;border-color:#2b8f86;color:#8ff5e7}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:17px}.card{background:linear-gradient(155deg,#121c29,#0e141e);border:1px solid var(--line);border-radius:17px;overflow:hidden;transition:.2s}.card:hover{transform:translateY(-3px);border-color:#477b85}.thumb{aspect-ratio:16/9;background:#0b1119;position:relative}.thumb iframe{width:100%;height:100%;border:0}.card-body{padding:16px}.tag{display:inline-block;font-size:10px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;color:var(--cyan);background:#173a3a;padding:6px 8px;border-radius:6px}.card h3{font-size:16px;margin:12px 0 7px}.card p{color:var(--muted);font-size:12px;line-height:1.6;min-height:39px}.card-foot{display:flex;align-items:center;justify-content:space-between;margin-top:13px}.source{font-size:10px;color:#8495a8}.watch{font-size:12px;color:var(--yellow);font-weight:750}
+.resource{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin:18px 0 50px}.resource a{background:#101722;border:1px solid var(--line);padding:18px;border-radius:15px;display:flex;gap:14px;align-items:center}.resource a:hover{border-color:var(--cyan)}.resicon{width:42px;height:42px;display:grid;place-items:center;background:#1b303d;border-radius:12px;font-size:20px}.resource strong{font-size:13px}.resource small{display:block;color:var(--muted);margin-top:5px;font-size:11px}
+.note{border:1px solid #665d2d;background:#2a2616;color:#e7dba6;border-radius:13px;padding:15px 17px;font-size:12px;line-height:1.65;margin:24px 0 45px}
+footer{border-top:1px solid #ffffff12;padding:22px 0;color:#7f90a3;font-size:11px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+@media(max-width:850px){.hero{grid-template-columns:1fr}.hero-card{display:none}.grid{grid-template-columns:repeat(2,1fr)}}@media(max-width:560px){.grid,.resource{grid-template-columns:1fr}.hero{padding-top:40px}h1{letter-spacing:-1.8px}.section-head{align-items:start;flex-direction:column}.wrap{width:min(100% - 26px,1180px)}}
+</style>
+</head>
+<body>
+<nav class="wrap">
+  <a class="brand" href="#"><div class="logo">🤟</div><div>SignBridge<small>LEARNING HUB</small></div></a>
+  <div class="navtag">INDIAN SIGN LANGUAGE · ISL</div>
+</nav>
+<main class="wrap">
+  <section class="hero">
+    <div>
+      <div class="eyebrow">Learn • Practice • Communicate</div>
+      <h1>Every hand has a <span>story.</span></h1>
+      <p class="lead">Start learning Indian Sign Language with curated video lessons. Explore greetings, fingerspelling, numbers and everyday communication — one lesson at a time.</p>
+      <div class="actions">
+        <a class="btn primary" href="#lessons">Explore lessons ↓</a>
+        <a class="btn secondary" href="https://divyangjan.depwd.gov.in/islrtc/" target="_blank" rel="noopener">Official ISL Dictionary ↗</a>
+      </div>
+    </div>
+    <div class="hero-card"><div class="stat">✦ YOUR ISL STARTER PATH</div><strong>Begin with the basics</strong><p>Learn handshapes, practice slowly, and build confidence through daily conversations.</p><p>Suggested pace: 10–15 minutes a day.</p></div>
+  </section>
+
+  <section id="lessons">
+    <div class="section-head"><div><h2>Video lessons</h2><p>Selected YouTube lessons to get you started with ISL.</p></div></div>
+    <div class="tools">
+      <input class="search" id="search" type="search" placeholder="Search lessons, e.g. alphabet, greetings..." aria-label="Search lessons">
+      <div class="filters">
+        <button class="filter active" data-filter="all">All lessons</button>
+        <button class="filter" data-filter="basics">Basics</button>
+        <button class="filter" data-filter="greetings">Greetings</button>
+        <button class="filter" data-filter="course">Full course</button>
+      </div>
+    </div>
+    <div class="grid" id="lessonGrid">
+      <article class="card" data-category="basics" data-title="indian sign language alphabet fingerspelling a to z">
+        <div class="thumb"><iframe src="https://www.youtube-nocookie.com/embed/qcdivQfA41Y" title="Indian Sign Language 101 - Alphabet" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>
+        <div class="card-body"><span class="tag">Basics · Alphabet</span><h3>Indian Sign Language 101 — Alphabet</h3><p>Start with A–Z fingerspelling and become familiar with the handshapes.</p><div class="card-foot"><span class="source">Pragya Gupta · YouTube</span><a class="watch" href="https://www.youtube.com/watch?v=qcdivQfA41Y" target="_blank" rel="noopener">Watch ↗</a></div></div>
+      </article>
+      <article class="card" data-category="greetings" data-title="greeting salutations basic communication skills">
+        <div class="thumb"><iframe src="https://www.youtube-nocookie.com/embed/5vHmvYA8Z6Q" title="Greeting and salutations in Indian Sign Language" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>
+        <div class="card-body"><span class="tag">Greetings</span><h3>Greetings & Salutations</h3><p>Learn common greetings and polite expressions in everyday communication.</p><div class="card-foot"><span class="source">ISLRTC · Government of India</span><a class="watch" href="https://www.youtube.com/watch?v=5vHmvYA8Z6Q" target="_blank" rel="noopener">Watch ↗</a></div></div>
+      </article>
+      <article class="card" data-category="course" data-title="basic communication skills indian sign language self learning course">
+        <div class="thumb"><iframe src="https://www.youtube-nocookie.com/embed/videoseries?list=PLFjydPMg4DapfRTBMokl09Ht-fhMOAYf6" title="ISLRTC Basic ISL self learning course playlist" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>
+        <div class="card-body"><span class="tag">Full course</span><h3>Basic ISL — Self-learning Playlist</h3><p>Follow the official structured course with modules for basic communication and daily use.</p><div class="card-foot"><span class="source">ISLRTC · Government of India</span><a class="watch" href="https://www.youtube.com/playlist?list=PLFjydPMg4DapfRTBMokl09Ht-fhMOAYf6" target="_blank" rel="noopener">Open playlist ↗</a></div></div>
+      </article>
+    </div>
+    <div class="note"><strong>Learning note:</strong> Indian Sign Language is a complete language with its own grammar and regional variation. These videos are learning resources, not a substitute for guidance from Deaf ISL users or qualified instructors. Practice respectfully and avoid assuming that ASL signs are the same as ISL.</div>
+  </section>
+
+  <section>
+    <div class="section-head"><div><h2>More learning resources</h2><p>Useful references beyond the video lessons.</p></div></div>
+    <div class="resource">
+      <a href="https://divyangjan.depwd.gov.in/islrtc/" target="_blank" rel="noopener"><div class="resicon">📚</div><div><strong>Indian Sign Language Dictionary</strong><small>Government of India · Search signs and common vocabulary</small></div></a>
+      <a href="https://islrtc.nic.in/" target="_blank" rel="noopener"><div class="resicon">🏛️</div><div><strong>ISLRTC — Official Website</strong><small>Indian Sign Language Research and Training Centre</small></div></a>
+      <a href="https://www.youtube.com/@islrtcnewdelhi4069" target="_blank" rel="noopener"><div class="resicon">▶️</div><div><strong>ISLRTC YouTube Channel</strong><small>Official learning videos and awareness material</small></div></a>
+      <a href="https://talkinghands.co.in/learn" target="_blank" rel="noopener"><div class="resicon">🤟</div><div><strong>Talking Hands — Free ISL Classes</strong><small>Step-by-step lessons and video-based practice</small></div></a>
+    </div>
+  </section>
+</main>
+<footer class="wrap"><span>© SignBridge · ISL Learning Hub</span><span>Videos are embedded from YouTube. Respective creators retain ownership.</span></footer>
+<script>
+const search=document.getElementById('search');
+const cards=[...document.querySelectorAll('.card')];
+let active='all';
+function applyFilters(){
+ const q=search.value.trim().toLowerCase();
+ cards.forEach(card=>{
+  const matchesCategory=active==='all'||card.dataset.category===active;
+  const matchesText=(card.dataset.title+' '+card.innerText).toLowerCase().includes(q);
+  card.style.display=matchesCategory&&matchesText?'':'none';
+ });
+}
+search.addEventListener('input',applyFilters);
+document.querySelectorAll('.filter').forEach(btn=>btn.addEventListener('click',()=>{
+ document.querySelectorAll('.filter').forEach(b=>b.classList.remove('active'));
+ btn.classList.add('active');active=btn.dataset.filter;applyFilters();
+}));
+</script>
+</body>
+</html>
