@@ -1122,91 +1122,501 @@ window.addEventListener("load", () => {
     }, 3000);
 });
 
-/* ===== SignBridge live upgrade: purani script ke BAAD load karein ===== */
-const LIVE_INTERVAL = 1000;   // har 1 second recognize
-const WINDOW_FRAMES = 14;     // lagbhag aakhri 2 second
-const MIN_FRAMES = 7;         // lagbhag 1 second
-const MIN_SHOW = 12;          // isse kam % list me nahi dikhega
-const HANDS_GONE_MS = 700;
+/* ================= CONFIG ================= */
+const API_BASE = "https://signbridge-o1cy.onrender.com";
+const API = `${API_BASE}/api/signspecialist`;
+const CAPTURE_INTERVAL = 150;
+const RECOGNITION_INTERVAL = 2500;
+const RECOGNITION_TIMEOUT = 15000;   // Render free tier can be slow / cold
+const HEALTH_TIMEOUT = 10000;
+const HAND_LOST_RESET_MS = 3000;     // drop stale frames when hands disappear
+const MAX_SENTENCE_ITEMS = 40;
+const STORAGE_KEY = "signbridge_live_recognition_v2";
+const SENTENCE_KEY = "signbridge_live_sentence_v3";
+const SPECIALIST_KEY = "signbridge_specialist_id";
+const FACE_INDICES = [10, 33, 133, 144, 145, 152, 153, 154, 155, 159, 160, 161, 263, 362, 373, 374, 380, 381, 386, 387];
 
-let heldSign = "";  // sirf isliye ki pakda hua sign har second dobara na jude
+/* ================= STATE ================= */
+const video = document.getElementById("inputVideo");
+const canvas = document.getElementById("outputCanvas");
+const ctx = canvas.getContext("2d");
+const cameraStage = document.getElementById("cameraStage");
 
-/* ---- Sentence: meaning dobara aa sakta hai, kuch delete nahi hoga ---- */
-function removeDuplicateWords(text) { return cleanText(text); }
+let holistic = null, stream = null, cameraActive = false, recognitionActive = false, processing = false, recognitionBusy = false;
+let frameBuffer = [], lastCapture = 0, lastRecognition = 0, requestCount = 0, matchCount = 0, lastMatchKey = "", lastAcceptedAt = 0;
+let savedReplies = loadJSON(STORAGE_KEY, []), sentenceItems = loadJSON(SENTENCE_KEY, []);
+let currentCandidate = null;   // last candidate shown
+let lastRecognizedFrames = []; // frames that produced the last result (used by Create New Sign)
+let createContext = null;      // data captured when the Create New Sign popup opens
+let createBtnReady = false;
+let currentSentenceText = "";
+
+/* ================= HELPERS ================= */
+function loadJSON(key, fallback) {
+    try {
+        const v = JSON.parse(localStorage.getItem(key));
+        return Array.isArray(v) ? v : fallback;
+    } catch (_) {
+        return fallback;
+    }
+}
+
+function saveJSON(key, value) {
+    try {
+        localStorage.setItem(key, JSON.stringify(value));
+    } catch (e) {
+        console.warn("Local storage unavailable/full", e);
+    }
+}
+
+function showMessage(message, type) {
+    const box = document.getElementById("messageBox");
+    box.textContent = message;
+    box.className = message ? `message ${type}` : "message";
+}
+
+function updateDetection(id, detected) {
+    const el = document.getElementById(id);
+    el.textContent = detected ? "Detected ✓" : "Not detected";
+    el.classList.toggle("detected", detected);
+}
+
+function firstObject(...items) {
+    return items.find(x => x && typeof x === "object") || null;
+}
+
+function cleanText(value) {
+    return String(value ?? "").replace(/\s+/g, " ").trim();
+}
+
+async function fetchJSON(url, options = {}, timeoutMs = 15000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        const response = await fetch(url, { ...options, signal: controller.signal });
+        let data = {};
+        try { data = await response.json(); } catch (_) { data = {}; }
+        return { response, data };
+    } catch (error) {
+        if (error.name === "AbortError") {
+            throw new Error("Server is taking too long to respond (it may be waking up). Please try again.");
+        }
+        throw new Error("Network error. Check your internet connection.");
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+/* ================= SENTENCE BUILDER: DEDUPE + GRAMMAR ================= */
+function normalizeText(value) {
+    return cleanText(value).toLowerCase().replace(/[^\p{L}\p{N}\s']/gu, "").replace(/\s+/g, " ").trim();
+}
+
+function normalizeWord(word) {
+    return String(word || "").toLowerCase().replace(/[^\p{L}\p{N}']/gu, "");
+}
+
+/* Removes repeated words ("hello hello") and repeated 2-3 word phrases ("how are you how are you"). */
+function removeDuplicateWords(text) {
+    const tokens = cleanText(text).split(" ").filter(Boolean);
+    const out = [];
+
+    for (const token of tokens) {
+        const prev = out[out.length - 1];
+        const a = normalizeWord(prev), b = normalizeWord(token);
+        if (prev && a && a === b) {
+            // keep the token carrying the punctuation
+            if (/[.!?,;:]$/.test(token)) out[out.length - 1] = token;
+            continue;
+        }
+        out.push(token);
+    }
+
+    let changed = true;
+    while (changed) {
+        changed = false;
+        for (let n = 3; n >= 2 && !changed; n--) {
+            for (let i = 0; i + 2 * n <= out.length; i++) {
+                let same = true;
+                for (let k = 0; k < n; k++) {
+                    const x = normalizeWord(out[i + k]);
+                    if (!x || x !== normalizeWord(out[i + n + k])) { same = false; break; }
+                }
+                if (same) {
+                    out.splice(i, n);   // drop the first copy, keep the later one (with its punctuation)
+                    changed = true;
+                    break;
+                }
+            }
+        }
+    }
+    return out.join(" ");
+}
+
+function polishGrammar(text) {
+    let t = cleanText(text);
+    if (!t) return "";
+
+    t = removeDuplicateWords(t);
+    t = t
+        .replace(/\s+([,.!?;:])/g, "$1")              // no space before punctuation
+        .replace(/,\s*([.!?])/g, "$1")                // ", ." -> "."
+        .replace(/([.!?,;:])\1+/g, "$1")              // "!!" / ".." -> single
+        .replace(/([.!?])[.!?]+/g, "$1")              // "?!" / ".?" -> first
+        .replace(/([,;:])(?=[^\s\d,.;:!?])/g, "$1 ")  // space after comma/semicolon
+        .replace(/([.!?])(?=[\p{L}])/gu, "$1 ")       // space after sentence end
+        .replace(/(^|\s)i(?=[\s,.!?']|$)/g, "$1I");   // standalone "i" -> "I"
+
+    t = t.replace(/(^|[.!?]\s+)(\p{L})/gu, (m, lead, ch) => lead + ch.toUpperCase());
+    t = cleanText(t);
+    if (t && !/[.!?।]$/.test(t)) t += ".";
+    return t;
+}
 
 function buildSentence(items) {
-    return polishGrammar(items.map(i => cleanText(i.meaning || i.name)).filter(Boolean).join(" "));
+    const parts = [];
+    const seen = new Set();
+
+    for (const item of items) {
+        const part = cleanText(item.meaning || item.name);
+        const key = normalizeText(part);
+        if (!part || !key || seen.has(key)) continue;   // same phrase never twice
+        seen.add(key);
+        parts.push(part);
+    }
+
+    let text = "";
+    parts.forEach((part, index) => {
+        const isLast = index === parts.length - 1;
+        // inner parts lose trailing . , ; : but keep ? and !
+        const piece = isLast ? part : part.replace(/[\s.,;:]+$/, "");
+        if (!text) {
+            text = piece;
+        } else {
+            const joiner = /[?!]$/.test(text) ? " " : ", ";
+            text += joiner + piece;
+        }
+    });
+
+    return polishGrammar(text);
+}
+
+function renderSentence() {
+    const built = buildSentence(sentenceItems);
+    currentSentenceText = built;
+    const display = built || "Your detected sign meanings will build up here.";
+    document.getElementById("sentenceOutput").textContent = display;
+    document.getElementById("fsSentenceText").textContent = display;
+    saveJSON(SENTENCE_KEY, sentenceItems);
 }
 
 function addToSentence(sign) {
-    const name = cleanText(sign.sign_name);
-    const meaning = cleanText(sign.meaning || name);
+    const name = cleanText(sign.sign_name || sign.name || sign.label);
+    const meaning = cleanText(sign.meaning || sign.translation || sign.text || name);
     if (!meaning) return false;
-    const item = { key: String(sign.sign_id || name), signId: sign.sign_id || "", name, meaning, time: Date.now() };
-    sentenceItems.push(item);
-    sentenceItems = sentenceItems.slice(-MAX_SENTENCE_ITEMS);
-    heldSign = item.key;
+
+    const key = String(sign.sign_id || name || meaning).toLowerCase();
+    const meaningKey = normalizeText(meaning);
+
+    // Already part of this sentence (same sign OR same words) -> skip.
+    const duplicate = sentenceItems.some(item =>
+        item.key === key || normalizeText(item.meaning) === meaningKey
+    );
+    if (duplicate) return false;
+
+    const newItem = { key, signId: sign.sign_id || "", name, meaning, time: Date.now() };
+    sentenceItems.push(newItem);
+    if (sentenceItems.length > MAX_SENTENCE_ITEMS) {
+        sentenceItems = sentenceItems.slice(-MAX_SENTENCE_ITEMS);
+    }
     renderSentence();
-    return item;
+    return newItem;
 }
 
-/* ---- Top 4 matches list (normal + fullscreen) ---- */
-function showMatches(matches) {
-    for (const anchorId of ["resultState", "fsMeaningText"]) {
-        const anchor = document.getElementById(anchorId);
-        let box = document.getElementById(anchorId + "Matches");
-        if (!box) {
-            box = document.createElement("div");
-            box.id = anchorId + "Matches";
-            box.style.cssText = "margin-top:8px;font-size:0.9em;line-height:1.6";
-            anchor.after(box);
-        }
-        box.replaceChildren(...matches.map((m, i) => {
-            const row = document.createElement("div");
-            row.textContent = `${i + 1}. ${m.sign_name} (${m.meaning}): ${Math.round(m.similarity)}%`;
-            return row;
-        }));
+/* ================= FULLSCREEN MODE ================= */
+async function enterFullscreenMode() {
+    if (!cameraActive) {
+        await startCamera();
+    }
+    cameraStage.classList.add("is-fullscreen");
+    document.body.style.overflow = "hidden";
+
+    if (cameraStage.requestFullscreen) {
+        try { await cameraStage.requestFullscreen(); } catch (_) {}
+    } else if (cameraStage.webkitRequestFullscreen) {
+        try { cameraStage.webkitRequestFullscreen(); } catch (_) {}
     }
 }
 
-/* ---- Har reply naya: pichhle result par depend nahi ---- */
-function handleRecognitionReply(result) {
-    const matches = (result.matches || []).filter(m => m.similarity >= MIN_SHOW).slice(0, 4);
-    const top = matches[0];
-    showMatches(matches);
+async function exitFullscreenMode() {
+    cameraStage.classList.remove("is-fullscreen");
+    document.body.style.overflow = "";
 
-    if (!top) {
-        heldSign = "";
-        displayNoCandidate(result);
+    if (document.fullscreenElement) {
+        try { await document.exitFullscreen(); } catch (_) {}
+    } else if (document.webkitFullscreenElement) {
+        try { document.webkitExitFullscreen(); } catch (_) {}
+    }
+}
+
+document.addEventListener("fullscreenchange", () => {
+    if (!document.fullscreenElement) {
+        cameraStage.classList.remove("is-fullscreen");
+        document.body.style.overflow = "";
+    }
+});
+
+/* ================= FEATURE EXTRACTION ================= */
+function extractFeatures(results) {
+    const pose = results.poseLandmarks;
+    if (!pose || pose.length < 33) return null;
+
+    // Same rule as the training page: a frame is only useful when a hand is visible.
+    if (!results.leftHandLandmarks && !results.rightHandLandmarks) return null;
+
+    const leftShoulder = pose[11], rightShoulder = pose[12];
+    if (!leftShoulder || !rightShoulder) return null;
+    const centerX = (leftShoulder.x + rightShoulder.x) / 2, centerY = (leftShoulder.y + rightShoulder.y) / 2;
+    const scale = Math.max(Math.hypot(leftShoulder.x - rightShoulder.x, leftShoulder.y - rightShoulder.y), 0.001);
+    const features = [];
+
+    for (const landmark of pose) {
+        features.push((landmark.x - centerX) / scale, (landmark.y - centerY) / scale, landmark.z / scale, landmark.visibility ?? 0);
+    }
+
+    const face = results.faceLandmarks;
+    for (const index of FACE_INDICES) {
+        const p = face?.[index];
+        if (p) features.push((p.x - centerX) / scale, (p.y - centerY) / scale, p.z / scale);
+        else features.push(0, 0, 0);
+    }
+
+    const left = results.leftHandLandmarks, right = results.rightHandLandmarks;
+    for (let i = 0; i < 21; i++) {
+        const p = left?.[i];
+        if (p) features.push((p.x - centerX) / scale, (p.y - centerY) / scale, p.z / scale);
+        else features.push(0, 0, 0);
+    }
+    for (let i = 0; i < 21; i++) {
+        const p = right?.[i];
+        if (p) features.push((p.x - centerX) / scale, (p.y - centerY) / scale, p.z / scale);
+        else features.push(0, 0, 0);
+    }
+    return features;
+}
+
+/* ================= MEDIAPIPE RENDERING ================= */
+function onResults(results) {
+    if (!cameraActive) return;
+    const width = video.videoWidth, height = video.videoHeight;
+    if (!width || !height) return;
+    if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+    }
+
+    ctx.clearRect(0, 0, width, height);
+
+    if (results.poseLandmarks) {
+        drawConnectors(ctx, results.poseLandmarks, POSE_CONNECTIONS, {
+            color: "rgba(255, 255, 255, 0.28)",
+            lineWidth: 2
+        });
+    }
+
+    if (results.leftHandLandmarks) {
+        drawConnectors(ctx, results.leftHandLandmarks, HAND_CONNECTIONS, { color: "#00e5a0", lineWidth: 4 });
+        drawLandmarks(ctx, results.leftHandLandmarks, { color: "#ffffff", radius: 3.5 });
+    }
+
+    if (results.rightHandLandmarks) {
+        drawConnectors(ctx, results.rightHandLandmarks, HAND_CONNECTIONS, { color: "#f5b041", lineWidth: 4 });
+        drawLandmarks(ctx, results.rightHandLandmarks, { color: "#ffffff", radius: 3.5 });
+    }
+
+    updateDetection("faceStatus", !!results.faceLandmarks);
+    updateDetection("poseStatus", !!results.poseLandmarks);
+    updateDetection("leftStatus", !!results.leftHandLandmarks);
+    updateDetection("rightStatus", !!results.rightHandLandmarks);
+
+    const now = Date.now();
+    if (recognitionActive && now - lastCapture >= CAPTURE_INTERVAL) {
+        const features = extractFeatures(results);
+        if (features) {
+            // New gesture after hands were away for a while -> do not mix with old frames.
+            if (lastCapture && now - lastCapture > HAND_LOST_RESET_MS) frameBuffer = [];
+            frameBuffer.push(features);
+            const max = Number(document.getElementById("windowSize").value);
+            if (frameBuffer.length > max) frameBuffer.shift();
+            lastCapture = now;
+            document.getElementById("frameCount").textContent = frameBuffer.length;
+            refreshCreateBtn();
+        }
+    }
+}
+
+/* ================= CAMERA CONTROL ================= */
+async function startCamera() {
+    try {
+        if (cameraActive) return;
+        if (!window.Holistic) throw new Error("MediaPipe failed to load. Refresh and try again.");
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error("Camera access requires HTTPS or localhost.");
+
+        stream = await navigator.mediaDevices.getUserMedia({
+            video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+            audio: false
+        });
+
+        video.srcObject = stream;
+        await video.play();
+
+        holistic = new Holistic({
+            locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/holistic/${file}`
+        });
+        holistic.setOptions({
+            modelComplexity: 1,
+            smoothLandmarks: true,
+            enableSegmentation: false,
+            smoothSegmentation: false,
+            refineFaceLandmarks: false,
+            minDetectionConfidence: 0.6,
+            minTrackingConfidence: 0.6
+        });
+
+        holistic.onResults(onResults);
+        cameraActive = true;
+
+        document.getElementById("placeholder").classList.add("hidden");
+        document.getElementById("startBtn").disabled = true;
+        document.getElementById("stopBtn").disabled = false;
+        document.getElementById("recognizeBtn").disabled = false;
+
+        processCamera();
+    } catch (error) {
+        console.error(error);
+        const denied = error && (error.name === "NotAllowedError" || error.name === "PermissionDeniedError");
+        showMessage(denied ? "Camera permission was denied. Allow camera access and try again." : (error.message || "Unable to start camera."), "error");
+        stopCamera();
+    }
+}
+
+async function processCamera() {
+    while (cameraActive) {
+        if (video.readyState >= 2 && !processing && holistic) {
+            processing = true;
+            try {
+                await holistic.send({ image: video });
+            } catch (e) {
+                console.error(e);
+            } finally {
+                processing = false;
+            }
+        }
+        await new Promise(r => setTimeout(r, 20));
+    }
+}
+
+function stopCamera() {
+    recognitionActive = false;
+    cameraActive = false;
+    processing = false;
+
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = null;
+    video.srcObject = null;
+
+    if (holistic) {
+        try { holistic.close(); } catch (_) {}
+        holistic = null;
+    }
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    frameBuffer = [];
+    document.getElementById("frameCount").textContent = "0";
+    document.getElementById("placeholder").classList.remove("hidden");
+    document.getElementById("startBtn").disabled = false;
+    document.getElementById("stopBtn").disabled = true;
+    document.getElementById("recognizeBtn").disabled = true;
+    syncRecognitionButtons(false);
+    document.getElementById("recognitionStatus").textContent = "Idle";
+    lastRecognizedFrames = [];
+    closeCreateModal();
+    refreshCreateBtn();
+    exitFullscreenMode();
+}
+
+function syncRecognitionButtons(active) {
+    const mainBtn = document.getElementById("recognizeBtn");
+    const fsBtn = document.getElementById("fsRecognizeBtn");
+
+    if (active) {
+        mainBtn.textContent = "■ Stop Recognition";
+        mainBtn.className = "btn danger";
+        fsBtn.textContent = "■ Stop";
+        fsBtn.classList.add("active-rec");
+    } else {
+        mainBtn.textContent = "▶ Start Recognition";
+        mainBtn.className = "btn success";
+        fsBtn.textContent = "▶ Start Recognition";
+        fsBtn.classList.remove("active-rec");
+    }
+}
+
+/* ================= RECOGNITION ================= */
+function toggleRecognition() {
+    if (!cameraActive) {
+        showMessage("Start camera first.", "error");
         return;
     }
+    recognitionActive = !recognitionActive;
+    frameBuffer = [];
+    lastCapture = 0;
+    lastRecognition = 0;
+    lastMatchKey = "";
 
-    const confirmed = result.recognized === true;
-    displayCandidate(top, confirmed);
-    if (!confirmed) return;   // kam % wale sirf dikhenge, sentence me nahi judenge
+    syncRecognitionButtons(recognitionActive);
 
-    frameBuffer = [];         // agla sign fresh frames se
-    if (String(top.sign_id) === heldSign) return;
+    if (recognitionActive) {
+        document.getElementById("recognitionStatus").textContent = "Collecting gesture frames...";
+        document.getElementById("resultName").textContent = "Analyzing...";
+        document.getElementById("resultMeaning").textContent = "Perform a sign in front of the camera.";
+        document.getElementById("resultState").textContent = "Waiting for landmark frames.";
+        document.getElementById("fsSignName").textContent = "LISTENING FOR GESTURE...";
+        document.getElementById("fsMeaningText").textContent = "Show hand sign clearly";
+        recognitionLoop();
+    } else {
+        document.getElementById("recognitionStatus").textContent = "Stopped";
+        document.getElementById("resultState").textContent = "Recognition paused.";
+        document.getElementById("fsSignName").textContent = "PAUSED";
+    }
+}
 
-    const added = addToSentence(top);
-    if (added) currentCandidate.sentenceItemTime = added.time;
-    document.getElementById("matchCount").textContent = ++matchCount;
-
-    savedReplies.unshift({ time: new Date().toISOString(), status: "recognized", candidate: top });
-    savedReplies = savedReplies.slice(0, 300);
-    saveJSON(STORAGE_KEY, savedReplies);
-    renderHistory();
+async function recognitionLoop() {
+    while (recognitionActive && cameraActive) {
+        const needed = Number(document.getElementById("windowSize").value);
+        const handsRecent = Date.now() - lastCapture < HAND_LOST_RESET_MS;
+        if (
+            handsRecent &&
+            frameBuffer.length >= Math.min(10, needed) &&
+            !recognitionBusy &&
+            Date.now() - lastRecognition >= RECOGNITION_INTERVAL
+        ) {
+            await recognizeCurrentGesture();
+        }
+        await new Promise(r => setTimeout(r, 250));
+    }
 }
 
 async function recognizeCurrentGesture() {
     if (recognitionBusy) return;
     recognitionBusy = true;
     lastRecognition = Date.now();
-    document.getElementById("requestCount").textContent = ++requestCount;
-    const sentFrames = frameBuffer.slice(-WINDOW_FRAMES);
+    requestCount++;
+    document.getElementById("requestCount").textContent = requestCount;
+    const sentFrames = frameBuffer.slice();
 
     try {
-        const { response, data } = await fetchJSON(`${API}/recognize`, {
+        const { response, data: result } = await fetchJSON(`${API}/recognize`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -1216,11 +1626,10 @@ async function recognizeCurrentGesture() {
             })
         }, RECOGNITION_TIMEOUT);
 
-        if (!response.ok || data.success === false) throw new Error(data.error || "Recognition request failed.");
-        if (!recognitionActive) return;   // stop dabane ke baad aaya reply ignore
+        if (!response.ok || result.success === false) throw new Error(result.error || "Recognition request failed.");
         showMessage("", "");
         lastRecognizedFrames = sentFrames;
-        handleRecognitionReply(data);
+        handleRecognitionReply(result);
         refreshCreateBtn();
     } catch (error) {
         console.error(error);
@@ -1231,22 +1640,343 @@ async function recognizeCurrentGesture() {
     }
 }
 
-async function recognitionLoop() {
-    heldSign = "";
-    showMatches([]);
-    while (recognitionActive && cameraActive) {
-        if (Date.now() - lastCapture > HANDS_GONE_MS) {
-            frameBuffer = [];   // haath hate = sab bhool jao
-            heldSign = "";
-        } else if (frameBuffer.length >= MIN_FRAMES && !recognitionBusy &&
-                   Date.now() - lastRecognition >= LIVE_INTERVAL) {
-            recognizeCurrentGesture();
+function normalizeCandidate(result) {
+    const candidate = firstObject(
+        result.sign, result.best_candidate, result.candidate, result.match, result.best_match,
+        result.result?.sign, result.result?.best_candidate, result.data?.sign, result.data?.best_candidate
+    );
+    if (candidate) {
+        return {
+            sign_id: candidate.sign_id || candidate.id || candidate._id || "",
+            sign_name: cleanText(candidate.sign_name || candidate.name || candidate.label || candidate.sign || "Closest candidate"),
+            meaning: cleanText(candidate.meaning || candidate.translation || candidate.description || candidate.text || ""),
+            similarity: Number(candidate.similarity ?? candidate.score ?? result.similarity ?? result.score ?? 0)
+        };
+    }
+    const name = cleanText(result.sign_name || result.name || result.label);
+    if (name) {
+        return {
+            sign_id: result.sign_id || "",
+            sign_name: name,
+            meaning: cleanText(result.meaning || result.translation || ""),
+            similarity: Number(result.similarity ?? result.score ?? 0)
+        };
+    }
+    return null;
+}
+
+function handleRecognitionReply(result) {
+    const candidate = normalizeCandidate(result);
+    // Every match must show a meaning: fall back to the sign name if no meaning is stored.
+    if (candidate && !candidate.meaning) candidate.meaning = candidate.sign_name;
+    const status = String(result.status || "").toLowerCase();
+    const isConfirmed = !!(result.recognized === true || status === "recognized" || result.matched === true);
+    const hasCandidate = !!candidate && !!candidate.sign_name;
+
+    const entry = {
+        time: new Date().toISOString(),
+        status: status || (isConfirmed ? "recognized" : hasCandidate ? "tentative" : "no_match"),
+        candidate: candidate
+    };
+    savedReplies.unshift(entry);
+    if (savedReplies.length > 300) savedReplies = savedReplies.slice(0, 300);
+    saveJSON(STORAGE_KEY, savedReplies);
+    renderHistory();
+
+    if (hasCandidate) {
+        displayCandidate(candidate, isConfirmed);
+
+        // Only confirmed signs go into the sentence (tentative guesses caused wrong / repeated words).
+        if (isConfirmed) {
+            const key = String(candidate.sign_id || candidate.sign_name).toLowerCase();
+            const now = Date.now();
+            if (key !== lastMatchKey || now - lastAcceptedAt > 5000) {
+                matchCount++;
+                document.getElementById("matchCount").textContent = matchCount;
+            }
+            lastMatchKey = key;
+            lastAcceptedAt = now;
+            const added = addToSentence(candidate);   // internally ignores duplicates
+            if (added && currentCandidate) currentCandidate.sentenceItemTime = added.time;
         }
-        await new Promise(r => setTimeout(r, 100));
+    } else {
+        displayNoCandidate(result);
     }
 }
 
+function displayCandidate(sign, confirmed) {
+    currentCandidate = { ...sign };
+    refreshCreateBtn();
+
+    const score = Math.max(0, Math.min(100, Number(sign.similarity) || 0));
+    const meaningText = sign.meaning || sign.sign_name;
+
+    document.getElementById("resultLabel").textContent = confirmed ? "Confirmed trained sign" : "Closest possible sign";
+    document.getElementById("resultName").textContent = sign.sign_name;
+    document.getElementById("resultMeaning").textContent = meaningText;
+    document.getElementById("resultState").textContent = confirmed
+        ? `Confirmed match · Similarity score: ${score}%.`
+        : `Closest candidate (${score}% similarity) — verify gesture if needed.`;
+    document.getElementById("confidenceText").textContent = `${score}%`;
+    document.getElementById("confidenceBar").style.width = `${score}%`;
+    document.getElementById("recognitionStatus").textContent = confirmed ? "Gesture recognized ✓" : "Closest candidate";
+
+    document.getElementById("fsSignName").textContent = `${sign.sign_name} · ${score}%`;
+    document.getElementById("fsMeaningText").textContent = meaningText;
+}
+
+function displayNoCandidate(result) {
+    currentCandidate = null;
+    refreshCreateBtn();
+
+    document.getElementById("resultLabel").textContent = "Recognition reply";
+    document.getElementById("resultName").textContent = "No candidate available";
+    document.getElementById("resultMeaning").textContent = "No trained sign could be compared.";
+    document.getElementById("resultState").textContent = cleanText(result.message || result.error || "No compatible trained gesture found.");
+    document.getElementById("confidenceText").textContent = "0%";
+    document.getElementById("confidenceBar").style.width = "0%";
+    document.getElementById("recognitionStatus").textContent = "No candidate";
+
+    document.getElementById("fsSignName").textContent = "NO MATCH";
+    document.getElementById("fsMeaningText").textContent = "Perform trained gesture...";
+}
+
+/* ================= CREATE NEW SIGN (fix a wrong match) ================= */
+function captureSource() {
+    return lastRecognizedFrames.length >= 5 ? lastRecognizedFrames : frameBuffer;
+}
+
+function refreshCreateBtn() {
+    const ready = cameraActive && captureSource().length >= 5;
+    if (ready === createBtnReady) return;
+    createBtnReady = ready;
+    document.getElementById("createSignBtn").disabled = !ready;
+    document.getElementById("fsCreateBtn").disabled = !ready;
+}
+
+function setCreateMessage(text, type) {
+    const box = document.getElementById("createMessage");
+    box.textContent = text || "";
+    box.className = text ? `message ${type}` : "message";
+}
+
+function openCreateModal() {
+    const frames = captureSource();
+    if (!cameraActive || frames.length < 5) {
+        showMessage("Pehle camera ke saamne gesture karein aur result aane dein, phir Create New Sign dabayein.", "error");
+        return;
+    }
+
+    const wrong = currentCandidate ? { ...currentCandidate } : null;
+    createContext = { frames: frames.slice(), wrong };
+
+    document.getElementById("createWrongSign").textContent = wrong
+        ? `${wrong.sign_name} — ${wrong.meaning || wrong.sign_name}`
+        : "No trained sign matched this gesture";
+    document.getElementById("createFrameCount").textContent = String(createContext.frames.length);
+    document.getElementById("createSignName").value = "";
+    document.getElementById("createSignMeaning").value = "";
+    document.getElementById("createSignLanguage").value = document.getElementById("language").value;
+    document.getElementById("createSpecialistId").value = localStorage.getItem(SPECIALIST_KEY) || "";
+    setCreateMessage("", "");
+
+    const saveBtn = document.getElementById("createSaveBtn");
+    saveBtn.disabled = false;
+    saveBtn.textContent = "💾 Save New Sign";
+    document.getElementById("createModal").classList.add("open");
+    setTimeout(() => document.getElementById("createSignName").focus(), 50);
+}
+
+function closeCreateModal() {
+    document.getElementById("createModal").classList.remove("open");
+    createContext = null;
+}
+
+async function submitCreateSign() {
+    if (!createContext) return;
+
+    const signName = cleanText(document.getElementById("createSignName").value);
+    const meaning = cleanText(document.getElementById("createSignMeaning").value);
+    const language = document.getElementById("createSignLanguage").value;
+    const specialistId = cleanText(document.getElementById("createSpecialistId").value);
+    const wrong = createContext.wrong;
+
+    if (!signName) { setCreateMessage("Please enter a name for the new sign.", "error"); return; }
+    if (!meaning) { setCreateMessage("Please enter the meaning for the new sign.", "error"); return; }
+    if (!specialistId) { setCreateMessage("Specialist ID is required to create a sign.", "error"); return; }
+    if (createContext.frames.length < 5) { setCreateMessage("Not enough gesture frames. Close this and perform the gesture again.", "error"); return; }
+    if (wrong && normalizeText(wrong.sign_name) === normalizeText(signName)) {
+        setCreateMessage("This name belongs to the wrong match. Please choose a different name for the new sign.", "error");
+        return;
+    }
+
+    const saveBtn = document.getElementById("createSaveBtn");
+    saveBtn.disabled = true;
+    saveBtn.textContent = "Saving...";
+    setCreateMessage("", "");
+
+    try {
+        const { response, data } = await fetchJSON(`${API}/train`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                sign_name: signName,
+                meaning,
+                language,
+                specialist_id: specialistId,
+                frames: createContext.frames,
+                create_only: true,
+                source: "live_correction",
+                corrected_from_sign_id: wrong?.sign_id || "",
+                corrected_from_sign_name: wrong?.sign_name || ""
+            })
+        }, 30000);
+
+        if (!response.ok || data.success === false) {
+            throw new Error(data.error || "Unable to save the new sign.");
+        }
+
+        localStorage.setItem(SPECIALIST_KEY, specialistId);
+        const context = createContext;
+        closeCreateModal();
+        applyNewSign(context, data, meaning);
+    } catch (error) {
+        console.error(error);
+        setCreateMessage(error.message, "error");
+        saveBtn.disabled = false;
+        saveBtn.textContent = "💾 Save New Sign";
+    }
+}
+
+function applyNewSign(context, data, fallbackMeaning) {
+    const wrong = context.wrong;
+
+    // Remove the wrong meaning that this recognition added to the sentence.
+    if (wrong && wrong.sentenceItemTime) {
+        sentenceItems = sentenceItems.filter(item => item.time !== wrong.sentenceItemTime);
+    }
+
+    const newSign = {
+        sign_id: data.sign_id,
+        sign_name: cleanText(data.sign_name),
+        meaning: cleanText(data.meaning || fallbackMeaning),
+        similarity: 100
+    };
+
+    savedReplies.unshift({ time: new Date().toISOString(), status: "new_sign_created", candidate: newSign });
+    if (savedReplies.length > 300) savedReplies = savedReplies.slice(0, 300);
+    saveJSON(STORAGE_KEY, savedReplies);
+    renderHistory();
+
+    displayCandidate(newSign, true);
+    document.getElementById("resultLabel").textContent = "New sign created & saved";
+    document.getElementById("resultState").textContent = "Saved to the library and your training statistics. This gesture will now show this meaning for everyone.";
+    document.getElementById("recognitionStatus").textContent = "New sign saved ✓";
+
+    const added = addToSentence(newSign);
+    if (added && currentCandidate) currentCandidate.sentenceItemTime = added.time;
+    renderSentence();
+
+    lastMatchKey = String(newSign.sign_id).toLowerCase();
+    lastAcceptedAt = Date.now();
+    lastRecognizedFrames = [];
+    refreshCreateBtn();
+
+    showMessage(`New sign "${newSign.sign_name}" saved. Future matches of this gesture will show "${newSign.meaning}".`, "success");
+}
+
+/* ================= HISTORY ================= */
+function renderHistory() {
+    const list = document.getElementById("historyList");
+    list.innerHTML = "";
+    if (!savedReplies.length) {
+        list.innerHTML = '<div class="empty">No recognition replies saved yet.</div>';
+        return;
+    }
+    for (const item of savedReplies.slice(0, 100)) {
+        const row = document.createElement("div");
+        row.className = "history-item";
+        const title = document.createElement("strong");
+        const c = item.candidate;
+        title.textContent = c ? `🤟 ${c.sign_name} · ${Number(c.similarity || 0)}%` : String(item.status || "Reply").replaceAll("_", " ");
+        const detail = document.createElement("small");
+        const date = new Date(item.time);
+        detail.textContent = `${c?.meaning || "No candidate returned"} · ${date.toLocaleTimeString()} · ${item.status}`;
+        row.append(title, detail);
+        list.appendChild(row);
+    }
+}
+
+/* ================= ACTIONS & EVENTS ================= */
+document.getElementById("copySentenceBtn").addEventListener("click", async () => {
+    if (!currentSentenceText) {
+        showMessage("There is no sentence to copy yet.", "error");
+        return;
+    }
+    try {
+        await navigator.clipboard.writeText(currentSentenceText);
+        showMessage("Possible sentence copied.", "success");
+    } catch (_) {
+        showMessage("Clipboard access was blocked by the browser.", "error");
+    }
+});
+
+function clearSentenceAll() {
+    sentenceItems = [];
+    lastMatchKey = "";
+    saveJSON(SENTENCE_KEY, sentenceItems);
+    renderSentence();
+}
+
+document.getElementById("clearSentenceBtn").addEventListener("click", clearSentenceAll);
+document.getElementById("fsClearBtn").addEventListener("click", clearSentenceAll);
+
+document.getElementById("clearHistoryBtn").addEventListener("click", () => {
+    if (!confirm("Clear all locally saved recognition replies?")) return;
+    savedReplies = [];
+    saveJSON(STORAGE_KEY, savedReplies);
+    renderHistory();
+});
+
+async function checkBackend() {
+    const dot = document.getElementById("backendDot"), label = document.getElementById("backendStatus");
+    try {
+        const { response, data } = await fetchJSON(`${API}/health`, {}, HEALTH_TIMEOUT);
+        if (!response.ok || data.success === false) throw new Error("Backend unavailable");
+        dot.classList.add("online");
+        label.textContent = "Backend Online";
+    } catch (_) {
+        dot.classList.remove("online");
+        label.textContent = "Backend Disconnected";
+    }
+}
+
+document.getElementById("startBtn").addEventListener("click", startCamera);
+document.getElementById("stopBtn").addEventListener("click", stopCamera);
+document.getElementById("recognizeBtn").addEventListener("click", toggleRecognition);
+document.getElementById("fsRecognizeBtn").addEventListener("click", toggleRecognition);
+document.getElementById("fullscreenBtn").addEventListener("click", enterFullscreenMode);
+document.getElementById("exitFullscreenBtn").addEventListener("click", exitFullscreenMode);
+
+document.getElementById("createSignBtn").addEventListener("click", openCreateModal);
+document.getElementById("fsCreateBtn").addEventListener("click", openCreateModal);
+document.getElementById("createCancelBtn").addEventListener("click", closeCreateModal);
+document.getElementById("createSaveBtn").addEventListener("click", submitCreateSign);
+document.getElementById("createModal").addEventListener("click", (event) => {
+    if (event.target.id === "createModal") closeCreateModal();
+});
+document.addEventListener("keydown", (event) => {
+    const modalOpen = document.getElementById("createModal").classList.contains("open");
+    if (!modalOpen) return;
+    if (event.key === "Escape") closeCreateModal();
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) submitCreateSign();
+});
+
+checkBackend();
+setInterval(checkBackend, 15000);
+renderHistory();
 renderSentence();
+window.addEventListener("beforeunload", stopCamera);
 </script>
 </body>
 </html>
