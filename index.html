@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#08090b">
+<title>SignBridge AI</title>
+<style>
+:root{--bg:#08090b;--yellow:#ffd52e;--white:#f7f7f2}*{box-sizing:border-box}html,body{height:100%;margin:0}body{background:var(--bg);color:var(--white);font-family:Inter,Segoe UI,Arial,sans-serif;overflow:hidden}
+.splash{position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;flex-direction:column;background:radial-gradient(ellipse at 50% 45%,#302709 0%,#15140d 28%,#08090b 70%);transition:opacity .8s ease,visibility .8s ease}.splash.hide{opacity:0;visibility:hidden}
+.grid{position:absolute;inset:0;opacity:.1;background-image:linear-gradient(#fff 1px,transparent 1px),linear-gradient(90deg,#fff 1px,transparent 1px);background-size:58px 58px;mask-image:radial-gradient(ellipse at center,#000,transparent 72%)}
+.orbit{position:absolute;width:310px;height:310px;border:1px solid #ffd52e30;border-radius:50%;animation:spin 12s linear infinite}.orbit:before,.orbit:after{content:"";position:absolute;width:8px;height:8px;background:var(--yellow);border-radius:50%;box-shadow:0 0 18px var(--yellow)}.orbit:before{top:34px;left:42px}.orbit:after{bottom:28px;right:54px;width:5px;height:5px}
+.logo{position:relative;width:100px;height:100px;border:1px solid #ffe36b66;border-radius:30px;background:linear-gradient(145deg,#29230b,#11120e);display:grid;place-items:center;box-shadow:0 0 65px #ffd52e20,inset 0 0 25px #ffd52e12;animation:appear .9s both}.logo span{font-size:49px;font-weight:900;letter-spacing:-7px;color:var(--yellow);text-shadow:0 0 24px #ffd52e66;transform:translateX(-3px)}
+.brand{position:relative;margin-top:28px;text-align:center;animation:rise .8s .2s both}.brand h1{margin:0;font-size:clamp(28px,5vw,43px);letter-spacing:5px;font-weight:850}.brand h1 b{color:var(--yellow)}.brand p{margin:11px 0 0;color:#a5a7a8;font-size:10px;letter-spacing:4px;text-transform:uppercase}
+.loader{position:relative;margin-top:52px;width:190px}.track{height:2px;background:#ffffff20;overflow:hidden;border-radius:10px}.bar{height:100%;width:0;background:var(--yellow);box-shadow:0 0 14px var(--yellow);animation:load 5s linear forwards}.loading-row{display:flex;justify-content:space-between;margin-top:11px;color:#888e96;font-size:9px;letter-spacing:2px;text-transform:uppercase}.percent{color:var(--yellow)}.corner{position:absolute;bottom:28px;color:#656b73;font-size:9px;letter-spacing:2px;text-transform:uppercase}
+@keyframes spin{to{transform:rotate(360deg)}}@keyframes load{to{width:100%}}@keyframes appear{from{opacity:0;transform:scale(.7) rotate(-12deg)}to{opacity:1;transform:scale(1) rotate(0)}}@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+</style>
+</head>
+<body>
+<div class="splash" id="splash">
+ <div class="grid"></div><div class="orbit"></div>
+ <div class="logo"><span>SB</span></div>
+ <div class="brand"><h1>SIGNBRIDGE <b>AI</b></h1><p>Breaking barriers · Connecting people</p></div>
+ <div class="loader"><div class="track"><div class="bar"></div></div><div class="loading-row"><span>Initializing experience</span><span class="percent" id="percent">00%</span></div></div>
+ <div class="corner">A smarter way to communicate</div>
+</div>
+<script>
+(() => {
+ const duration=5000,start=performance.now();
+ const percent=document.getElementById("percent"),splash=document.getElementById("splash");
+ function tick(now){const n=Math.min(100,Math.floor((now-start)/duration*100));percent.textContent=String(n).padStart(2,"0")+"%";if(n<100)requestAnimationFrame(tick)}
+ requestAnimationFrame(tick);
+ setTimeout(()=>{splash.classList.add("hide");setTimeout(()=>location.replace("dashboard.html"),850)},duration);
+})();
+</script>
+</body>
+</html>
