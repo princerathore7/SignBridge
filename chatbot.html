@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SignBridge AI | Sign Chatbot</title>
+<style>
+:root{--bg:#090b0f;--panel:#11151c;--panel2:#171d26;--line:#27313d;--yellow:#ffd43b;--text:#f5f7fa;--muted:#98a4b3;--green:#8ce6b0}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% 0%,#20200f 0,transparent 30%),var(--bg);color:var(--text);font-family:Inter,Segoe UI,Arial,sans-serif;min-height:100vh}
+.shell{max-width:1180px;margin:auto;padding:24px}.top{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px}.brand{display:flex;align-items:center;gap:12px}.logo{width:44px;height:44px;border-radius:14px;background:var(--yellow);color:#101010;display:grid;place-items:center;font-size:23px;font-weight:900}.brand h1{font-size:18px;margin:0}.brand p{margin:4px 0 0;color:var(--muted);font-size:12px}.badge{border:1px solid #66571c;color:var(--yellow);background:#28230e;padding:8px 12px;border-radius:30px;font-size:11px;letter-spacing:.5px}
+.layout{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(280px,.8fr);gap:18px}.chat,.side{background:rgba(17,21,28,.94);border:1px solid var(--line);border-radius:20px;overflow:hidden;box-shadow:0 18px 60px #0005}.chat-head{padding:18px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}.chat-head strong{font-size:14px}.online{font-size:11px;color:var(--green)}.online:before{content:"";display:inline-block;width:7px;height:7px;background:#51d68b;border-radius:50%;margin-right:7px}
+.messages{height:520px;overflow-y:auto;padding:22px;display:flex;flex-direction:column;gap:16px}.msg{max-width:82%;display:flex;gap:10px;align-items:flex-start}.msg.user{align-self:flex-end;flex-direction:row-reverse}.avatar{width:30px;height:30px;flex:0 0 30px;border-radius:10px;background:#28230e;color:var(--yellow);display:grid;place-items:center;font-weight:800}.user .avatar{background:#25364a;color:#a9d2ff}.bubble{background:var(--panel2);border:1px solid #293441;border-radius:4px 15px 15px 15px;padding:12px 14px;font-size:13px;line-height:1.55}.user .bubble{background:#1c2b3b;border-color:#304b65;border-radius:15px 4px 15px 15px}.bubble p{margin:0}.time{font-size:10px;color:#7f8b99;margin-top:7px}
+.composer{padding:15px;border-top:1px solid var(--line);display:flex;gap:10px}.composer input{flex:1;min-width:0;background:#0b0f14;border:1px solid #303b48;border-radius:12px;padding:14px;color:white;outline:none;font-size:13px}.composer input:focus{border-color:var(--yellow)}button{cursor:pointer;border:0}.send{background:var(--yellow);color:#111;border-radius:12px;padding:0 20px;font-weight:800}.send:hover{filter:brightness(1.08)}
+.side{padding:20px;height:max-content}.side h2{font-size:15px;margin:0 0 6px}.side .sub{font-size:12px;color:var(--muted);margin:0 0 16px;line-height:1.5}.quick{display:flex;flex-wrap:wrap;gap:8px}.quick button{background:#1a2029;border:1px solid #303a46;color:#e7edf5;border-radius:9px;padding:9px 12px;font-size:12px}.quick button:hover{border-color:var(--yellow);color:var(--yellow)}.note{margin-top:18px;padding:13px;border-radius:12px;background:#24200e;border:1px solid #5a4c1c;color:#d9c77d;font-size:11px;line-height:1.55}
+.sign-card{margin-top:12px;background:#0b0f14;border:1px solid #303a46;border-radius:14px;padding:14px}.sign-title{display:flex;justify-content:space-between;align-items:center}.sign-title b{font-size:14px}.tag{font-size:10px;color:var(--yellow);border:1px solid #66571c;border-radius:20px;padding:4px 8px}.stage{height:190px;margin:12px 0;background:radial-gradient(circle,#26220f 0,#12171e 65%);border-radius:12px;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden}.figure{font-size:78px;filter:drop-shadow(0 8px 8px #0008);animation:float 2s ease-in-out infinite}.figure.wave{animation:wave 1.2s ease-in-out infinite}.figure.point{animation:point 1.3s ease-in-out infinite}.figure.heart{animation:heart 1.4s ease-in-out infinite}.figure.nod{animation:nod 1.2s ease-in-out infinite}.figure.me{animation:me 1.3s ease-in-out infinite}.steps{font-size:12px;color:#c6d0dc;line-height:1.6;margin:0;padding-left:18px}.steps li{margin:4px 0}.disclaimer{font-size:10px;color:#788493;margin-top:12px;line-height:1.5}
+@keyframes float{50%{transform:translateY(-8px)}}@keyframes wave{0%,100%{transform:rotate(-15deg) translateY(0)}50%{transform:rotate(18deg) translateY(-7px)}}@keyframes point{0%,100%{transform:translateX(-5px) rotate(-8deg)}50%{transform:translateX(8px) rotate(8deg)}}@keyframes heart{50%{transform:scale(1.16)}}@keyframes nod{0%,100%{transform:rotate(0)}35%{transform:rotate(-13deg)}70%{transform:rotate(12deg)}}@keyframes me{50%{transform:translateY(-7px) scale(1.08)}}
+@media(max-width:800px){.layout{grid-template-columns:1fr}.messages{height:440px}.shell{padding:14px}.badge{display:none}.side{order:2}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="top">
+    <div class="brand"><div class="logo">S</div><div><h1>SignBridge <span style="color:var(--yellow)">AI</span></h1><p>Sign language learning assistant</p></div></div>
+    <div class="badge">FRONTEND DEMO · NO BACKEND</div>
+  </header>
+  <main class="layout">
+    <section class="chat">
+      <div class="chat-head"><strong>Sign learning chat</strong><span class="online">Demo assistant ready</span></div>
+      <div class="messages" id="messages" aria-live="polite">
+        <div class="msg"><div class="avatar">S</div><div><div class="bubble"><p>Hi! 👋 Main aapko kuch basic sign-language gestures dikha sakta hoon. Try karein: <b>“hello kaise sign karte hain?”</b> ya “thank you”.</p><div class="time">SignBridge Assistant · just now</div></div></div></div>
+      </div>
+      <form class="composer" id="chatForm"><input id="userInput" autocomplete="off" placeholder="Ask: How do I sign hello? / thank you..." aria-label="Ask about a sign"><button class="send" type="submit">Send ➜</button></form>
+    </section>
+    <aside class="side">
+      <h2>Gesture preview</h2><p class="sub">Ask for a sign and its animated preview will appear here.</p>
+      <div id="preview"><div class="sign-card"><div class="sign-title"><b>Welcome!</b><span class="tag">READY</span></div><div class="stage"><div class="figure">👋</div></div><p style="font-size:12px;color:#aeb9c6">Try one of the sample prompts below.</p></div></div>
+      <h2 style="margin-top:20px">Try these signs</h2>
+      <div class="quick">
+        <button data-prompt="Hello">Hello</button><button data-prompt="Thank you">Thank you</button><button data-prompt="Please">Please</button><button data-prompt="Yes">Yes</button><button data-prompt="No">No</button><button data-prompt="I / Me">I / Me</button><button data-prompt="You">You</button><button data-prompt="Help">Help</button>
+      </div>
+      <div class="note">Demo note: This page uses simple emoji-based motion cues to illustrate a few concepts. It is not a verified ISL teaching reference or a camera-based sign recognizer.</div>
+    </aside>
+  </main>
+</div>
+<script>
+const signs = {
+ hello:{title:"Hello",emoji:"👋",motion:"wave",steps:["Raise one open hand near your head, palm facing outward.","Move your hand gently side to side like a small wave."],reply:"For this demo, “hello” is shown as a friendly open-hand wave. Try the animated preview."},
+ hi:{title:"Hello / Hi",emoji:"👋",motion:"wave",steps:["Raise an open hand near your head.","Give a small, friendly wave."],reply:"Here is a simple waving greeting preview."},
+ "thank you":{title:"Thank you",emoji:"🙏",motion:"heart",steps:["Bring your open hand near your chin or lips.","Move the hand forward, away from your face."],reply:"The preview gives a simplified cue for “thank you”. Exact handshape and movement can vary by sign language."},
+ thanks:{title:"Thank you",emoji:"🙏",motion:"heart",steps:["Bring your open hand near your chin or lips.","Move the hand forward, away from your face."],reply:"Here is the thank-you concept preview."},
+ please:{title:"Please",emoji:"🤲",motion:"float",steps:["Place one open hand on your chest.","Make a small circular movement, gently."],reply:"Here is a simplified “please” gesture cue."},
+ yes:{title:"Yes",emoji:"✊",motion:"nod",steps:["Make a fist with your hand.","Move it slightly up and down, like a nod."],reply:"The fist movement is a simplified visual cue for “yes”."},
+ no:{title:"No",emoji:"🤏",motion:"point",steps:["Bring your index and middle fingers toward your thumb.","Open and close them in a small pinching motion."],reply:"Here is a simplified “no” cue."},
+ "i":{title:"I / Me",emoji:"👉",motion:"me",steps:["Point gently toward yourself, usually your chest.","Keep the movement small and clear."],reply:"This preview represents referring to yourself (“I / me”)."},
+ "me":{title:"I / Me",emoji:"👉",motion:"me",steps:["Point gently toward your own chest.","Keep the movement small and clear."],reply:"Here is the “I / me” concept preview."},
+ "you":{title:"You",emoji:"☝️",motion:"point",steps:["Point gently toward the person you are addressing.","Keep your arm and movement relaxed."],reply:"This preview represents addressing another person (“you”)."},
+ help:{title:"Help",emoji:"🆘",motion:"float",steps:["This is a reminder card, not a complete handshape demonstration.","For accurate signing, learn the local sign-language form from a qualified ISL resource."],reply:"I can show a basic help reminder, but I don't want to teach an inaccurate handshape as official ISL."}
+};
+function normalize(s){return s.toLowerCase().replace(/[?!.,]/g," ").replace(/\s+/g," ").trim()}
+function findSign(text){
+ const t=normalize(text);
+ const keys=Object.keys(signs).sort((a,b)=>b.length-a.length);
+ return keys.find(k=>new RegExp("(^|\\b)"+k.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"(\\b|$)").test(t));
+}
+function addMessage(text,who="bot"){
+ const row=document.createElement("div");row.className="msg "+(who==="user"?"user":"");
+ const avatar=document.createElement("div");avatar.className="avatar";avatar.textContent=who==="user"?"Y":"S";
+ const wrap=document.createElement("div");const bubble=document.createElement("div");bubble.className="bubble";
+ const p=document.createElement("p");p.textContent=text;bubble.appendChild(p);
+ const time=document.createElement("div");time.className="time";time.textContent=who==="user"?"You · just now":"SignBridge Assistant · just now";bubble.appendChild(time);
+ wrap.appendChild(bubble);row.append(avatar,wrap);document.getElementById("messages").appendChild(row);
+ document.getElementById("messages").scrollTop=document.getElementById("messages").scrollHeight;
+}
+function showSign(key){
+ const s=signs[key];const preview=document.getElementById("preview");
+ preview.innerHTML=`<div class="sign-card"><div class="sign-title"><b>${s.title}</b><span class="tag">ANIMATED PREVIEW</span></div><div class="stage"><div class="figure ${s.motion}">${s.emoji}</div></div><ol class="steps">${s.steps.map(x=>`<li>${x}</li>`).join("")}</ol></div>`;
+}
+function respond(input){
+ addMessage(input,"user");const key=findSign(input);
+ if(key){const s=signs[key];showSign(key);addMessage(s.reply+" Follow the steps shown in the preview.");}
+ else{addMessage("Abhi main Hello, Thank you, Please, Yes, No, I/Me aur You jaise limited demo prompts samajh sakta hoon. Inmein se kisi ek sign ka naam poochhein.");}
+}
+document.getElementById("chatForm").addEventListener("submit",e=>{e.preventDefault();const input=document.getElementById("userInput");const value=input.value.trim();if(!value)return;respond(value);input.value="";});
+document.querySelectorAll("[data-prompt]").forEach(btn=>btn.addEventListener("click",()=>respond(btn.dataset.prompt)));
+</script>
+</body>
+</html>
